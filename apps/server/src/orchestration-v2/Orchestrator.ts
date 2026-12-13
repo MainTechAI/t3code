@@ -4733,6 +4733,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       >,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      guardDraft: (draft: LaunchDraft) => void,
     ) {
       const thread = yield* projectionStore
         .getThread(command.threadId)
@@ -4824,6 +4825,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
         events,
         effects,
+        guardDraft,
       );
     },
   );
@@ -18011,6 +18013,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
     const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
     let expectedDraft: LaunchDraft | undefined;
+    const guardDraft = (draft: LaunchDraft) => {
+      expectedDraft ??= draft;
+    };
     let cancelUnsettledEffects:
       | {
           readonly threadIds?: ReadonlyArray<ThreadId>;
@@ -18299,7 +18304,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchThreadMutation(command, events, effects);
         break;
       case "thread.pull-request-watch.sync":
-        yield* dispatchPullRequestWatchSync(command, events, effects);
+        yield* dispatchPullRequestWatchSync(command, events, effects, guardDraft);
         break;
       case "thread.guest-share.open":
       case "thread.guest-share.redeem":
@@ -18330,14 +18335,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        cancelUnsettledEffects = yield* dispatchMessage(
-          dispatched,
-          events,
-          effects,
-          (firstPrompt) => {
-            expectedDraft ??= firstPrompt;
-          },
-        );
+        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects, guardDraft);
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
