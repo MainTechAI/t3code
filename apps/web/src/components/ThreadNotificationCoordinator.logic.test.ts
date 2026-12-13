@@ -13,6 +13,8 @@ const working: ThreadNotificationObservation = {
   settled: false,
   completedAt: null,
   backgroundWake: false,
+  runStartedAt: null,
+  failure: null,
 };
 const completed = (at: number): ThreadNotificationObservation => ({
   attention: null,
@@ -20,6 +22,8 @@ const completed = (at: number): ThreadNotificationObservation => ({
   settled: true,
   completedAt: at,
   backgroundWake: false,
+  runStartedAt: null,
+  failure: null,
 });
 const waking: ThreadNotificationObservation = { ...working, backgroundWake: true };
 const woke = (at: number): ThreadNotificationObservation => ({
@@ -125,6 +129,36 @@ describe("createThreadNotificationGate", () => {
     observe(working);
     observe(completed(4));
     expect(notify.mock.calls).toEqual([["thread", "completion"]]);
+  });
+
+  it("ignores a failure it saw when a quiet scheduled check shows that run again", () => {
+    const run = (start: number | null) => ({ ...working, runStartedAt: start });
+    const failedA = { ...run(0), attention: "A:failed", failure: "A:failed" };
+    const signInA = { ...run(0), attention: "A:input" };
+    const { notify, observe } = harness();
+    observe(run(0));
+    observe(failedA);
+    observe(run(null));
+    observe(run(10));
+    observe(failedA);
+    observe(run(null));
+    observe(run(20));
+    observe(signInA);
+    expect(notify.mock.calls).toEqual([
+      ["thread", "input"],
+      ["thread", "input"],
+    ]);
+
+    const firstSeen = harness();
+    firstSeen.observe(run(10));
+    firstSeen.observe({ ...completed(5), runStartedAt: 0 });
+    expect(firstSeen.notify).not.toHaveBeenCalled();
+
+    const missed = harness();
+    missed.observe(run(0));
+    missed.observe(run(10));
+    missed.observe(failedA);
+    expect(missed.notify.mock.calls).toEqual([["thread", "input"]]);
   });
 
   it("waits out the grace before notifying a wake's completion, and a final wake replaces it", () => {

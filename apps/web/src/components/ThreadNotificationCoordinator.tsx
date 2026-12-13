@@ -345,6 +345,9 @@ export function startThreadNotifications(
       const settled = completed && !monitorHoldsWakeCompletion(rawThread);
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
+      const parsedStartedAt = Date.parse(
+        thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt ?? "",
+      );
       const state = {
         raw: rawThread,
         subagentRequest,
@@ -355,6 +358,9 @@ export function startThreadNotifications(
         settled,
         completedAt: settled ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
+        runStartedAt: Number.isFinite(parsedStartedAt) ? parsedStartedAt : null,
+        failure:
+          requestId === null && (status === "failed" || status === "limited") ? attention : null,
       };
       next.set(thread.id, state);
       changed.push([prior, state]);

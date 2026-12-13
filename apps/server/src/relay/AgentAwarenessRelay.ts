@@ -92,12 +92,16 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.provider-switched":
     case "run.created":
     case "run.updated":
+    // A quiet scheduled run can report after it ends, which shows it again.
+    case "run.output-submitted":
     case "runtime-request.updated":
     case "subagent.updated":
     case "provider-thread.updated":
       return true;
-    // Unsettling must not re-alert a dismissed result.
+    // Unsettling must not re-alert a dismissed result. A wake clears the override instead of
+    // pinning the thread active, and brings a new result the settled thread hid.
     case "thread.unsettled":
+      return event.payload.settledOverride === null;
     case "thread.guest-share-updated":
     case "thread.snoozed":
     case "thread.unsnoozed":
@@ -114,7 +118,6 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "run.background-work-cancelled":
-    case "run.output-submitted":
     case "run-attempt.created":
     case "run-attempt.updated":
     case "node.updated":
@@ -334,11 +337,54 @@ interface SubagentAlert {
 const waitingUser = (thread: AgentAwarenessThread | null) =>
   thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
 
+/** A run the relay saw working, and when. */
+interface WorkingRun {
+  readonly runId: string;
+  readonly seenAt: number;
+  /**
+   * The run shown before it ended without reaching the relay, as when a queued run starts inside
+   * a completion's hold or while unlinked. Showing that run again is still news.
+   */
+  readonly earlierUnpublished: boolean;
+  /** The relay has published a state for this run's end, or for the earlier run shown again. */
+  readonly endPublished: boolean;
+}
+
+const WORKING_RUN_STATUSES: ReadonlySet<AgentAwarenessThread["status"]> = new Set([
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+]);
+
+function workingRunIdOf(thread: AgentAwarenessThread): string | null {
+  return thread.latestRunId != null &&
+    thread.latestRunCompletedAt == null &&
+    WORKING_RUN_STATUSES.has(thread.status)
+    ? thread.latestRunId
+    : null;
+}
+
+/**
+ * A quiet scheduled run leaves the shell when it ends, so the thread shows the run before it
+ * again with a new time. That run ended before the relay saw a later one working.
+ */
+function showsEarlierRun(thread: AgentAwarenessThread, working: WorkingRun | undefined): boolean {
+  return (
+    working !== undefined &&
+    !working.earlierUnpublished &&
+    thread.latestRunId !== working.runId &&
+    thread.latestRunCompletedAt != null &&
+    DateTime.toEpochMillis(thread.latestRunCompletedAt) <= working.seenAt
+  );
+}
+
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
   readonly pendingSubagentRequest: SubagentRequestAwareness | null;
+  readonly workingRun: WorkingRun | undefined;
 }): {
   readonly projectId: string | null;
   readonly state: RelayAgentActivityState | null;
@@ -374,11 +420,16 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+  // The relay alerts on every move into an ended phase, so the earlier run clears the card instead.
+  const earlierRunEnded =
+    (state?.phase === "completed" || state?.phase === "failed") &&
+    showsEarlierRun(input.thread.value, input.workingRun);
   return {
     projectId: input.thread.value.projectId,
-    state: snoozedCompletion(input.thread.value, state)
-      ? null
-      : sanitizeRelayAgentActivityState(state),
+    state:
+      earlierRunEnded || snoozedCompletion(input.thread.value, state)
+        ? null
+        : sanitizeRelayAgentActivityState(state),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
     reason: "snapshot",
   };
@@ -459,6 +510,8 @@ export const make = Effect.gen(function* () {
   // its first alert time through parent renames, relinks and the parent's own requests.
   const childAlertByThread = new Map<ThreadId, SubagentAlert>();
   const subagentRequests = new Map<ThreadId, SubagentRequest>();
+  // The newest run each thread was seen working on. It outlives relinks: it describes the thread.
+  const workingRunByThread = new Map<ThreadId, WorkingRun>();
 
   const readSecretString = (name: string) =>
     secrets
@@ -651,6 +704,37 @@ export const make = Effect.gen(function* () {
       // Subagents and side chats have no relay rows to clear; per-event tombstones would needlessly redeliver user aggregates.
       return;
     }
+    if (threadShell === null) {
+      workingRunByThread.delete(threadId);
+    } else {
+      const runId = workingRunIdOf(threadShell);
+      const previous = workingRunByThread.get(threadId);
+      if (runId !== null && previous?.runId !== runId) {
+        workingRunByThread.set(threadId, {
+          runId,
+          seenAt: (yield* DateTime.now).epochMilliseconds,
+          earlierUnpublished:
+            heldCompletions.has(threadId) || (previous !== undefined && !previous.endPublished),
+          endPublished: false,
+        });
+      }
+    }
+    let workingRun = workingRunByThread.get(threadId);
+    // A quiet run that shows a published earlier run again has nothing left to deliver, even
+    // while its clear is held.
+    if (
+      threadShell !== null &&
+      workingRun !== undefined &&
+      showsEarlierRun(threadShell, workingRun)
+    ) {
+      workingRun = { ...workingRun, endPublished: true };
+      workingRunByThread.set(threadId, workingRun);
+    }
+    const markEndPublished = () => {
+      if (workingRun !== undefined && threadShell?.latestRunCompletedAt != null) {
+        workingRunByThread.set(threadId, { ...workingRun, endPublished: true });
+      }
+    };
     const thread =
       threadShell === null || threadShell.archivedAt !== null
         ? Option.none<AgentAwarenessThread>()
@@ -663,6 +747,7 @@ export const make = Effect.gen(function* () {
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+      workingRun,
     });
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
@@ -685,6 +770,7 @@ export const make = Effect.gen(function* () {
       // Clear moot deadlines so later transient nulls cannot skip their deferral window.
       publishConfirmDeadlines.delete(threadId);
       heldCompletions.delete(threadId);
+      markEndPublished();
       yield* Effect.logDebug("agent activity publish skipped; projected state unchanged", {
         environmentId,
         threadId,
@@ -735,6 +821,7 @@ export const make = Effect.gen(function* () {
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
               pendingSubagentRequest: null,
+              workingRun,
             })
           : null;
       if (unsettled?.state?.phase === "completed") {
@@ -745,6 +832,7 @@ export const make = Effect.gen(function* () {
           reason: unsettled.reason,
         }).pipe(withRelayClientTracing);
         heldCompletions.delete(threadId);
+        markEndPublished();
         publishedWaitByThread.delete(threadId);
         publishConfirmDeadlines.set(threadId, nowMs + 5_000);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
@@ -799,6 +887,7 @@ export const make = Effect.gen(function* () {
     }
     publishConfirmDeadlines.delete(threadId);
     heldCompletions.delete(threadId);
+    markEndPublished();
     if (isHeartbeatPhase(state?.phase)) {
       heartbeatDueByWorkingThread.set(threadId, false);
     } else {

@@ -16,6 +16,10 @@ export interface ThreadNotificationObservation {
   readonly completedAt: number | null;
   /** The latest run answers a background-work progress wake, like a Monitor line. */
   readonly backgroundWake: boolean;
+  /** When the latest run started, or was requested while it has not started. */
+  readonly runStartedAt: number | null;
+  /** The attention of a failed or limited run without a pending request; null otherwise. */
+  readonly failure: string | null;
 }
 
 /** Matches the push relay's completion confirmation: a final wake can start right after a progress wake. */
@@ -57,6 +61,9 @@ export function createThreadNotificationGate<Key>(
   const skip = (key: Key, at: number | null) => {
     if (at !== null && at > (handled.get(key) ?? -Infinity)) handled.set(key, at);
   };
+  // The newest failure seen. A quiet scheduled check shows the earlier run again when it ends,
+  // so a failure this gate already saw is old news.
+  const failures = new Map<Key, string>();
   const cancel = (key: Key) => {
     clearTimeout(releases.get(key)?.timer);
     releases.delete(key);
@@ -94,9 +101,13 @@ export function createThreadNotificationGate<Key>(
         return;
       }
       cancel(key);
-      // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
-      if (!prior || silenced) skip(key, next.completedAt);
-      const fresh = attend(key, prior, next);
+      // The first sighting, archived or snoozed threads, and stopped or silent runs never notify
+      // completion. Nor does a run that ended before the first sighting's run started.
+      if (!prior) skip(key, next.completedAt ?? next.runStartedAt);
+      else if (silenced) skip(key, next.completedAt);
+      const fresh =
+        attend(key, prior, next) && (next.failure === null || next.failure !== failures.get(key));
+      if (next.failure !== null) failures.set(key, next.failure);
       if (!prior || options.archived) return;
       if (fresh) {
         notify(key, "input");
@@ -123,11 +134,13 @@ export function createThreadNotificationGate<Key>(
       for (const key of handled.keys()) if (!keys.has(key)) handled.delete(key);
       for (const key of releases.keys()) if (!keys.has(key)) cancel(key);
       for (const key of attended.keys()) if (!keys.has(key)) attended.delete(key);
+      for (const key of failures.keys()) if (!keys.has(key)) failures.delete(key);
     },
     clear(): void {
       for (const key of releases.keys()) cancel(key);
       handled.clear();
       attended.clear();
+      failures.clear();
     },
   };
 }

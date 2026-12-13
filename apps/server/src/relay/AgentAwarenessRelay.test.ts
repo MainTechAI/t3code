@@ -883,6 +883,111 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("clears the card when a quiet scheduled check shows the earlier run again", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const phases = () => publications.map((publication) => publication.state?.phase ?? null);
+      const working = (runId: string) =>
+        Effect.gen(function* () {
+          yield* Ref.set(
+            currentShell,
+            shell({ latestRunId: RunId.make(runId), updatedAt: yield* DateTime.now }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+        });
+      const failed = (runId: string, completedAt: DateTime.Utc) =>
+        Effect.gen(function* () {
+          yield* Ref.set(
+            currentShell,
+            shell({
+              status: "failed",
+              latestRunId: RunId.make(runId),
+              latestRunCompletedAt: completedAt,
+              updatedAt: yield* DateTime.now,
+            }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+        });
+      yield* working("A");
+      yield* TestClock.adjust("1 minute");
+      const aFailedAt = yield* DateTime.now;
+      yield* failed("A", aFailedAt);
+      for (const check of ["B", "C"]) {
+        yield* TestClock.adjust("1 minute");
+        yield* working(check);
+        yield* failed("A", aFailedAt);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+      }
+      assert.deepEqual(phases(), ["running", "failed", "running", null, "running", null]);
+
+      yield* TestClock.adjust("1 minute");
+      yield* working("D");
+      yield* failed("D", yield* DateTime.now);
+      assert.deepEqual(phases().slice(-2), ["running", "failed"]);
+    }),
+  );
+
+  it.effect("stays quiet when a check starts while the previous check's clear is held", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const show = (runId: string, completedAt?: DateTime.Utc) =>
+        Effect.gen(function* () {
+          yield* Ref.set(
+            currentShell,
+            shell({
+              status: completedAt ? "completed" : "running",
+              latestRunId: RunId.make(runId),
+              latestRunCompletedAt: completedAt ?? null,
+              updatedAt: yield* DateTime.now,
+            }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+        });
+      yield* show("A");
+      const aCompletedAt = yield* DateTime.now;
+      yield* show("A", aCompletedAt);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      for (const check of ["B", "C"]) {
+        yield* TestClock.adjust("2 seconds");
+        yield* show(check);
+        yield* show("A", aCompletedAt);
+      }
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running", "completed", "running", null],
+      );
+    }),
+  );
+
+  it.effect("still alerts a completion whose hold a queued check cut short", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      const completedA = shell({
+        status: "completed",
+        latestRunId: RunId.make("A"),
+        latestRunCompletedAt: yield* DateTime.now,
+      });
+      yield* Ref.set(currentShell, completedA);
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("2 seconds");
+      yield* Ref.set(currentShell, shell({ latestRunId: RunId.make("B") }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(currentShell, { ...completedA, updatedAt: yield* DateTime.now });
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running", "completed"],
+      );
+    }),
+  );
+
   it.effect("stops publishing after the relay rejects the link until it is relinked", () =>
     Effect.gen(function* () {
       let rejectLink = true;
