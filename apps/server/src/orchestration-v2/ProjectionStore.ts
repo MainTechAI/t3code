@@ -2209,6 +2209,9 @@ export function threadShellFromProjection(
       failedCompactionRunIds.add(item.runId);
     }
   }
+  const restartContinuedRunIds = new Set(
+    projection.runs.flatMap((run) => run.restartContinuationOfRunId ?? []),
+  );
   const silentRuns: Array<OrchestrationV2Run> = [];
   const runs: Array<OrchestrationV2Run> = [];
   const silentUserMessageIds = new Set<MessageId>();
@@ -2218,6 +2221,7 @@ export function threadShellFromProjection(
       messagesById.get(run.userMessageId),
       failedCompactionRunIds.has(run.id),
       nonEmptyMessagesByRun.get(run.id)?.some((id) => id !== run.userMessageId) ?? false,
+      restartContinuedRunIds.has(run.id),
     );
     if (isSilent) {
       silentRuns.push(run);
@@ -2492,30 +2496,35 @@ const messageHasVisibleContent = (
 
 /**
  * Shared classifier for `isSilentRunForShell` and indexed shell projection: idle compactions
- * that did not fail and completed scheduled runs with no output or non-prompt content.
+ * that did not fail and scheduled runs with no output or non-prompt content. Such a scheduled
+ * run completed, or a restart cut it and a continuation took over.
  */
 function isSilentRun(
   run: OrchestrationV2ThreadProjection["runs"][number],
   prompt: OrchestrationV2ConversationMessage | undefined,
   hasFailedCompaction: boolean,
   hasNonEmptyNonPromptMessage: boolean,
+  hasRestartContinuation: boolean,
 ): boolean {
   return (
     (run.status !== "failed" &&
       prompt !== undefined &&
       idleCompactionOf(prompt) !== undefined &&
       !hasFailedCompaction) ||
-    (run.status === "completed" &&
+    ((run.status === "completed" || (run.status === "cancelled" && hasRestartContinuation)) &&
       run.output === undefined &&
       prompt?.scheduledTaskId !== undefined &&
       !hasNonEmptyNonPromptMessage)
   );
 }
 
-/** A run the shell leaves out, so the thread stays where its earlier turn left it. */
+/**
+ * A run the shell leaves out, so the thread stays where its earlier turn left it. A cancelled
+ * run counts only when `runs` holds its restart continuation.
+ */
 export function isSilentRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "turnItems">,
 ): boolean {
   return isSilentRun(
     run,
@@ -2529,6 +2538,7 @@ export function isSilentRunForShell(
         message.id !== run.userMessageId &&
         messageHasVisibleContent(message),
     ),
+    projection.runs.some((candidate) => candidate.restartContinuationOfRunId === run.id),
   );
 }
 
@@ -2957,7 +2967,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     // A complete progress mutation inserts the event immediately before its
     // projection. Reuse that validated payload, including the allocated ordinal.
     const insertedPayload = sql`(SELECT payload_json FROM orchestration_events WHERE sequence = last_insert_rowid())`;
-    // Single guarded write for completed runs; migration 138's trigger mirrors changes to the prompt.
+    // Single guarded write for ended runs; migration 138's trigger mirrors changes to the prompt.
     const syncRunQuietScheduled = (runId: RunId) => sql`
       UPDATE orchestration_v2_projection_runs
       SET quiet_scheduled = next.quiet_scheduled
@@ -2967,7 +2977,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           CASE WHEN ${sql.literal(emptyScheduledRunCondition("r"))} THEN 1 ELSE 0 END AS quiet_scheduled
         FROM orchestration_v2_projection_runs AS r
         WHERE r.run_id = ${runId}
-          AND r.status = 'completed'
+          AND r.status IN ('completed', 'cancelled')
       ) AS next
       WHERE orchestration_v2_projection_runs.run_id = next.run_id
         AND orchestration_v2_projection_runs.quiet_scheduled <> next.quiet_scheduled
@@ -3147,7 +3157,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const payloadJson = yield* encodeRunPayload(event.payload);
               const payload = parseEncodedPayload(payloadJson);
               const mayBeQuietScheduled =
-                event.payload.status === "completed" && event.payload.output === undefined;
+                (event.payload.status === "completed" || event.payload.status === "cancelled") &&
+                event.payload.output === undefined;
               writes.push(sql`
               INSERT INTO orchestration_v2_projection_runs (
                 run_id,
@@ -3202,6 +3213,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             `);
               if (mayBeQuietScheduled) {
                 writes.push(syncRunQuietScheduled(event.payload.id));
+              }
+              // A restart continuation takes over the run it continues, in either order: the
+              // cut run is cancelled before or after its continuation is created.
+              if (
+                event.type === "run.created" &&
+                event.payload.restartContinuationOfRunId !== undefined
+              ) {
+                writes.push(syncRunQuietScheduled(event.payload.restartContinuationOfRunId));
               }
               break;
             }

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ScheduledTaskId } from "@t3tools/contracts";
 
 import { Provider, Story, Thread } from "../Story.ts";
 
@@ -40,6 +41,71 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
       Story.runs(t1, ["cancelled"]),
     );
   });
+
+  // A schedule leaves its thread settled, so that settle must not end the check a restart cuts.
+  const scheduledTaskId = ScheduledTaskId.make("task:restart-settled");
+  const scheduledCheckOnSettledThread = (threadId: ReturnType<typeof Thread.ref>) => [
+    Story.when(Thread.create(threadId)),
+    Story.when(Thread.settle(threadId)),
+    Story.when(Thread.send(threadId, "check the PR", { scheduledTaskId })),
+  ];
+
+  it.effect(
+    "sends a scheduled check on a settled thread again when a restart cut its start",
+    () => {
+      const t1 = Thread.ref("restart-scheduled-unsent");
+      return autoContinueStory(
+        ...scheduledCheckOnSettledThread(t1),
+        Story.call(Provider.startTurn, { threadId: t1 }),
+
+        // The provider never accepted the prompt, so the same run sends it again.
+        Story.reconcile("startup", { abortInFlightCalls: true }),
+        Story.turnStarts(t1, /check the PR/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed"]),
+        Story.projection(t1, (p) => assert.equal(p.thread.settledOverride, "settled")),
+      );
+    },
+  );
+
+  it.effect.each([
+    { name: "quiet", report: undefined, settledOverride: "settled", status: "idle" },
+    {
+      name: "report",
+      report: "PR checks are failing.",
+      settledOverride: null,
+      status: "completed",
+    },
+  ] as const)(
+    "continues a scheduled check on a settled thread, which reopens only for a report: $name",
+    ({ name, report, settledOverride, status }) => {
+      const t1 = Thread.ref(`restart-scheduled-${name}`);
+      return autoContinueStory(
+        ...scheduledCheckOnSettledThread(t1),
+        Story.turnStarts(t1, /check the PR/),
+
+        // The continuation is still the schedule's run, so it keeps the thread settled.
+        Story.reconcile("startup"),
+        Story.turnStarts(t1),
+        Story.projection(t1, (p) => {
+          assert.equal(p.thread.settledOverride, "settled");
+          const prompt = p.messages.find((message) => message.id === p.runs.at(-1)?.userMessageId);
+          assert.equal(prompt?.scheduledTaskId, scheduledTaskId);
+        }),
+        ...(report === undefined ? [] : [Story.emit(Provider.assistantMessage(t1, report))]),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        // The history keeps both runs. The shell leaves out the cut run its continuation took
+        // over, so a quiet check shows no cancelled run and moves nothing.
+        Story.runs(t1, ["cancelled", "completed"]),
+        Story.shell(t1, (shell) => {
+          assert.equal(shell.settledOverride, settledOverride);
+          assert.equal(shell.status, status);
+          assert.equal(shell.latestUserMessageAt === null, report === undefined);
+        }),
+      );
+    },
+  );
 
   it.effect(
     "upgrades a cut blocking delegate_task to completionWake=always so it wakes its parent",

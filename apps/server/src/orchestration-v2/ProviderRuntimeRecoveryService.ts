@@ -252,6 +252,23 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  /**
+   * Prompts of the runs requested once the thread was settled. Only those can be scheduled work
+   * the settle did not end (see scheduledOnSettledThread), so other threads read nothing.
+   */
+  const settledThreadPrompts = Effect.fn("ProviderRuntimeRecoveryService.settledThreadPrompts")(
+    function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
+      const { thread } = projection;
+      const settledAt = thread.settledOverride === "settled" ? thread.settledAt : null;
+      if (settledAt === null) return undefined;
+      const messageIds = projection.runs.flatMap((run) =>
+        DateTime.isLessThan(run.requestedAt, settledAt) ? [] : [run.userMessageId],
+      );
+      if (messageIds.length === 0) return undefined;
+      return yield* projections.getMessagesById(thread.id, messageIds);
+    },
+  );
+
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
     function* (
       stored: ProjectionStore.ProjectionRuntimeRecoveryState,
@@ -261,6 +278,18 @@ export const make = Effect.gen(function* () {
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
+      const settledPrompts = continueAfterRestart
+        ? yield* settledThreadPrompts(projection).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderRuntimeRecoveryError({
+                  operation: "read-projections",
+                  threadId: projection.thread.id,
+                  cause,
+                }),
+            ),
+          )
+        : undefined;
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
@@ -461,7 +490,13 @@ export const make = Effect.gen(function* () {
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
       for (const run of unattendedRuns) {
         if (
-          restartContinuationBlocked(projection, run, now, false) ||
+          restartContinuationBlocked(
+            projection,
+            run,
+            now,
+            false,
+            settledPrompts?.get(run.userMessageId),
+          ) ||
           (yield* restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
             Effect.mapError(
               (cause) =>
@@ -1012,6 +1047,7 @@ export const make = Effect.gen(function* () {
           ? restartContinuationRun(
               { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
               now,
+              settledPrompts,
             )
           : undefined;
       let processLossCount = 1;
@@ -1226,9 +1262,11 @@ export const make = Effect.gen(function* () {
               .continueThreadsAfterServerUpdate
           )
             return;
+          const rewound = yield* rewindUnacceptedRuns(projection);
           const run = restartContinuationRun(
-            yield* rewindUnacceptedRuns(projection),
+            rewound,
             yield* DateTime.now,
+            yield* settledThreadPrompts(rewound),
           );
           if (!run) return;
           const commandId = CommandId.make(`command:restart-prepare:${run.id}`);

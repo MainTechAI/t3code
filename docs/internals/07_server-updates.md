@@ -42,3 +42,8 @@ backend.
 - Cap consecutive crash recoveries per unfinished turn so a crashing turn cannot loop forever.
 - Never auto-continue a turn that is archived, settled, snoozed, user-stopped, or waiting on a
   blocking user action (approval, question, or secret).
+- One exception to "settled": a scheduled run leaves its thread settled, so that settle is not a
+  request to stop. Recovery continues a run whose prompt a schedule sent when the thread was
+  settled before the run was requested. A settle made after the request still ends it. The
+  continuation keeps the schedule's id, so it also leaves the thread settled unless it reports
+  or fails.

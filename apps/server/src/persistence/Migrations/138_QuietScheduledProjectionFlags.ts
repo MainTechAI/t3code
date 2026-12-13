@@ -9,11 +9,26 @@ export const trimmedTextSql = (payloadExpr: string) =>
   `trim(json_extract(${payloadExpr}, '$.text'), ${JS_TRIM_CHARS})`;
 
 /**
- * Shared SQL predicate for a completed scheduled run with no output and no non-empty
- * non-prompt messages, matching ProjectionStore's `isSilentRunForShell`.
+ * Shared SQL predicate for a scheduled run with no output and no non-empty non-prompt messages,
+ * matching ProjectionStore's `isSilentRunForShell`. The run completed, or a restart cut it and a
+ * continuation took over. The unary + removes run_id's TEXT affinity so SQLite seeks both keys
+ * of the continuation index.
  */
 export const emptyScheduledRunCondition = (runAlias: string) => `(
-  ${runAlias}.status = 'completed'
+  (
+    ${runAlias}.status = 'completed'
+    OR (
+      ${runAlias}.status = 'cancelled'
+      AND EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs continuation
+          INDEXED BY orchestration_v2_projection_runs_restart_continuation_idx
+        WHERE continuation.thread_id = ${runAlias}.thread_id
+          AND json_valid(continuation.payload_json)
+          AND json_extract(continuation.payload_json, '$.restartContinuationOfRunId') =
+            +${runAlias}.run_id
+      )
+    )
+  )
   AND json_valid(${runAlias}.payload_json)
   AND json_extract(${runAlias}.payload_json, '$.output') IS NULL
   AND EXISTS (

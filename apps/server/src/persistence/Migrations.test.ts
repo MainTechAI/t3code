@@ -208,15 +208,22 @@ describe("runMigrations", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 137 });
       const at = "2026-12-01T00:00:00.000Z";
-      const seedRun = (id: string, ordinal: number, promptId: string, answerText: string) =>
+      const seedRun = (
+        id: string,
+        ordinal: number,
+        promptId: string,
+        answerText: string,
+        status = "completed",
+        restartContinuationOfRunId?: string,
+      ) =>
         Effect.all([
           sql`
             INSERT INTO orchestration_v2_projection_runs (
               run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, completed_at, payload_json
             )
             VALUES (
-              ${id}, 'thread-quiet', ${ordinal}, 'codex', 'codex', 'completed', ${at}, ${at},
-              ${JSON.stringify({ id, userMessageId: promptId })}
+              ${id}, 'thread-quiet', ${ordinal}, 'codex', 'codex', ${status}, ${at}, ${at},
+              ${JSON.stringify({ id, userMessageId: promptId, restartContinuationOfRunId })}
             )
           `,
           sql`
@@ -230,6 +237,19 @@ describe("runMigrations", () => {
         ]);
       yield* seedRun("run-quiet", 1, "msg-quiet", " \u00a0\n ");
       yield* seedRun("run-visible", 2, "msg-visible", "Alert");
+      // A restart cut these checks. Only the empty one a continuation took over is quiet.
+      yield* seedRun("run-stopped", 3, "msg-stopped", "", "cancelled");
+      yield* seedRun("run-cut", 4, "msg-cut", "", "cancelled");
+      yield* seedRun("run-cut-spoke", 5, "msg-cut-spoke", "Alert", "cancelled");
+      yield* seedRun("run-continued", 6, "msg-continued", "", "completed", "run-cut");
+      yield* seedRun(
+        "run-continued-spoke",
+        7,
+        "msg-continued-spoke",
+        "",
+        "completed",
+        "run-cut-spoke",
+      );
 
       yield* runMigrations();
 
@@ -250,12 +270,22 @@ describe("runMigrations", () => {
         [
           ["run-quiet", 1],
           ["run-visible", 0],
+          ["run-stopped", 0],
+          ["run-cut", 1],
+          ["run-cut-spoke", 0],
+          ["run-continued", 1],
+          ["run-continued-spoke", 1],
         ],
       );
       assert.deepStrictEqual(
         prompts.map((row) => [row.message_id, row.quiet_scheduled_prompt]),
         [
+          ["msg-continued", 1],
+          ["msg-continued-spoke", 1],
+          ["msg-cut", 1],
+          ["msg-cut-spoke", 0],
           ["msg-quiet", 1],
+          ["msg-stopped", 0],
           ["msg-visible", 0],
         ],
       );
