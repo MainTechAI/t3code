@@ -3828,6 +3828,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make("runtime-layer-retained-sign-in");
         yield* orchestrator.dispatch({
@@ -3891,10 +3892,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
         // A wait asked for before the settle, which the user saw, stays quiet.
         yield* earlierWaitsThenFresh([["seen", DateTime.subtract(settledAt, { seconds: 1 })]]);
+        assert.isTrue(Option.isNone(yield* outbox.get(`effect:${threadId}:1:thread.wake`)));
         yield* worker.drain();
         assert.equal((yield* thread).settledOverride, "settled");
 
         yield* earlierWaitsThenFresh([["sign-in", afterSettle]]);
+        assert.isTrue(Option.isSome(yield* outbox.get(`effect:${threadId}:3:thread.wake`)));
         assert.equal(
           (yield* thread).activeProviderThreadId,
           ProviderThreadId.make(`${threadId}:fresh`),

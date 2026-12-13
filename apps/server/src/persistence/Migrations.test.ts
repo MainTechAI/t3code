@@ -202,6 +202,65 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(JSON.parse(event!.payload_json), JSON.parse(row!.payload_json));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
+
+  it.effect("backfills quiet scheduled run and prompt flags on upgrade from 137", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 137 });
+      const at = "2026-12-01T00:00:00.000Z";
+      const seedRun = (id: string, ordinal: number, promptId: string, answerText: string) =>
+        Effect.all([
+          sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, completed_at, payload_json
+            )
+            VALUES (
+              ${id}, 'thread-quiet', ${ordinal}, 'codex', 'codex', 'completed', ${at}, ${at},
+              ${JSON.stringify({ id, userMessageId: promptId })}
+            )
+          `,
+          sql`
+            INSERT INTO orchestration_v2_projection_messages (
+              message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
+            )
+            VALUES
+              (${promptId}, 'thread-quiet', ${id}, 'user', 0, ${at}, ${at}, ${JSON.stringify({ id: promptId, text: "Check", attachments: [], scheduledTaskId: "task-1" })}),
+              (${`${id}-answer`}, 'thread-quiet', ${id}, 'assistant', 0, ${at}, ${at}, ${JSON.stringify({ id: `${id}-answer`, text: answerText, attachments: [] })})
+          `,
+        ]);
+      yield* seedRun("run-quiet", 1, "msg-quiet", " \u00a0\n ");
+      yield* seedRun("run-visible", 2, "msg-visible", "Alert");
+
+      yield* runMigrations();
+
+      const runs = yield* sql<{ readonly run_id: string; readonly quiet_scheduled: number }>`
+        SELECT run_id, quiet_scheduled FROM orchestration_v2_projection_runs ORDER BY ordinal
+      `;
+      const prompts = yield* sql<{
+        readonly message_id: string;
+        readonly quiet_scheduled_prompt: number;
+      }>`
+        SELECT message_id, quiet_scheduled_prompt
+        FROM orchestration_v2_projection_messages
+        WHERE role = 'user'
+        ORDER BY message_id
+      `;
+      assert.deepStrictEqual(
+        runs.map((row) => [row.run_id, row.quiet_scheduled]),
+        [
+          ["run-quiet", 1],
+          ["run-visible", 0],
+        ],
+      );
+      assert.deepStrictEqual(
+        prompts.map((row) => [row.message_id, row.quiet_scheduled_prompt]),
+        [
+          ["msg-quiet", 1],
+          ["msg-visible", 0],
+        ],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
 });
 
 // The npm launcher reads the highest migration id from these file names.

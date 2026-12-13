@@ -19158,28 +19158,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !isSilentRunForShell(run, records)
           );
         }
-        // A move request waits on the user without a runtime request, so the shell leaves it out.
-        const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
-          turnItemTypes: ["handoff_request"],
-          turnItemStatuses: ["waiting"],
-          messageRoles: [],
-        });
+        // A move request waits on the user without a runtime request, and the shell hides
+        // background work while a run is active, so read only waiting handoffs and direct
+        // provider threads with pending tasks instead of building a full thread shell.
+        const { turnItems, providerThreads } = yield* projectionStore.getThreadRecords(
+          threadId,
+          ["turnItems", "providerThreads"],
+          {
+            turnItemTypes: ["handoff_request"],
+            turnItemStatuses: ["waiting"],
+            providerThreadsWithPendingBackgroundTasksOnly: true,
+            providerThreadsAppThreadOnly: true,
+          },
+        );
         if (
           turnItems.some(
             (item) =>
               item.type === "handoff_request" &&
               item.handoffStatus === "pending" &&
               since(item.startedAt),
-          )
-        ) {
-          return true;
-        }
-        // The shell hides background work while a run is active, so read the rosters. A later
-        // check can open a fresh session while an earlier one still waits on the user.
-        const { providerThreads } = yield* projectionStore.getThreadRecords(threadId, [
-          "providerThreads",
-        ]);
-        if (
+          ) ||
           providerThreads.some(
             (providerThread) =>
               providerThread.appThreadId === threadId &&
@@ -19193,8 +19191,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ) {
           return true;
         }
-        const shell = yield* projectionStore.getThreadShell(threadId);
-        return since(shell?.pendingRuntimeRequest?.createdAt);
+        const pendingRuntimeRequest =
+          yield* projectionStore.getThreadPendingRuntimeRequest(threadId);
+        return since(pendingRuntimeRequest?.createdAt);
       });
       yield* threadDispatch.withLock(
         threadId,

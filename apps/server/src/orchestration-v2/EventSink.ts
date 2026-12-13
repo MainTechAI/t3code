@@ -117,7 +117,8 @@ const settledThreadWakeTrigger = (event: OrchestrationV2DomainEvent) => {
         : undefined;
     // The projection stamps when a wait was marked, so the wake compares that time to the settle.
     case "provider-thread.updated":
-      return event.payload.pendingBackgroundTasks?.some((task) => task.needsUserAction === true)
+      return event.payload.appThreadId === event.threadId &&
+        event.payload.pendingBackgroundTasks?.some((task) => task.needsUserAction === true)
         ? { key: event.id, at: event.occurredAt }
         : undefined;
     default:
@@ -642,6 +643,16 @@ const layerBase: Layer.Layer<
         const thread = yield* projectionStore.findThread(event.threadId);
         const settledAt = thread?.settledOverride === "settled" ? thread.settledAt : null;
         if (settledAt == null || DateTime.isLessThan(asked.at, settledAt)) continue;
+        if (
+          event.type === "provider-thread.updated" &&
+          !(yield* projectionStore.hasProviderThreadUserActionSince(
+            event.threadId,
+            event.payload.id,
+            settledAt,
+          ))
+        ) {
+          continue;
+        }
         wakes.push({
           id: `effect:${asked.key}:thread.wake`,
           commandId: CommandId.make(`command:effect:thread.wake:${asked.key}`),
