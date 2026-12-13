@@ -185,6 +185,7 @@ import {
   type RunSetup,
   LaunchDraftChangedError,
   isLaunchDraftChangedError,
+  isWorkspaceSetupChangedError,
 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -18960,7 +18961,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       })
       .pipe(
         Effect.mapError((cause) =>
-          isLaunchDraftChangedError(cause.cause)
+          isLaunchDraftChangedError(cause.cause) || isWorkspaceSetupChangedError(cause.cause)
             ? new OrchestratorCommandRejectedError({
                 commandId: command.commandId,
                 commandType: command.type,
