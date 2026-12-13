@@ -8134,6 +8134,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Extract<ThreadCommand, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    guardDraft?: (draft: LaunchDraft) => void,
   ) {
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
@@ -8212,6 +8213,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (command.modelSelection ?? projection.thread.modelSelection).instanceId
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+    }
+    // Capture the checkout used to plan the first run. Another process can
+    // finish binding a draft, or start run one itself, before this commit.
+    const firstPrompt =
+      command.requireEmptyThreadInProject !== undefined || projection.runs.length === 0;
+    if (firstPrompt) {
+      guardDraft?.({
+        projectId: command.requireEmptyThreadInProject ?? projection.thread.projectId,
+        worktreePath: projection.thread.worktreePath,
+        branch: projection.thread.branch,
+        ...(command.requireEmptyThreadInProject === undefined
+          ? { allowExistingMessages: true }
+          : {}),
+      });
     }
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
@@ -8969,12 +8984,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       activeRun === undefined &&
       worktreeMissingRun === undefined &&
-      (command.requireEmptyThreadInProject !== undefined ||
+      (firstPrompt ||
         dispatchMode.type === "queue_after_active" ||
         dispatchMode.type === "start_immediately") &&
       (yield* worktreeSetupTracker.workspaceIsHeld(command.threadId))
     ) {
-      if (command.requireEmptyThreadInProject !== undefined) {
+      if (firstPrompt) {
         return yield* new OrchestratorCommandRejectedError({
           commandId: command.commandId,
           commandType: command.type,
@@ -18275,13 +18290,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
-        if (command.requireEmptyThreadInProject !== undefined) {
-          expectedDraft = {
-            projectId: command.requireEmptyThreadInProject,
-            worktreePath: thread.worktreePath,
-            branch: thread.branch,
-          };
-        }
         const guestSend =
           command.guestMessageId === undefined
             ? undefined
@@ -18294,7 +18302,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects, (draft) => {
+          expectedDraft = draft;
+        });
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
