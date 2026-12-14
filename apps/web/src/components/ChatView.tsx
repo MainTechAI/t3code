@@ -3089,6 +3089,27 @@ export default function ChatView(props: ChatViewProps) {
             });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
           },
+          onRetry: canOperateThread
+            ? async () => {
+                const result = await startThreadTurn({
+                  environmentId,
+                  input: {
+                    threadId: activeThreadShell.id,
+                    message: {
+                      messageId: newMessageId(),
+                      role: "user",
+                      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the coding agent stays English
+                      text: "Continue where you left off.",
+                      attachments: [],
+                    },
+                    runtimeMode,
+                    interactionMode: activeThreadShell.interactionMode,
+                    dispatchMode: "queue",
+                  },
+                });
+                if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+              }
+            : undefined,
         }
       : null,
     messages,

@@ -37,6 +37,7 @@ type RecoveryProps = {
   resetPassed?: boolean;
   displayPassed?: boolean;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
+  onRetry?: (() => Promise<void>) | undefined;
 };
 
 function parseEpochMs(isoDate: string | null): number | null {
@@ -95,8 +96,16 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
+  const canManualRetry =
+    !canSchedule &&
+    !workspaceLimit &&
+    !props.settled &&
+    !props.requestPending &&
+    props.onRetry !== undefined;
   const recoveryActions = canSchedule ? (
     <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
+  ) : canManualRetry && props.onRetry ? (
+    <ManualRetryAction key={`retry:${runId}`} onRetry={props.onRetry} />
   ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
@@ -209,6 +218,33 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
         onClick={() => void toggle("snooze")}
       >
         {pending ? gt`Saving...` : snoozed ? gt`Wake now` : gt`Snooze until reset`}
+      </InlineButton>
+    </span>
+  );
+}
+
+function ManualRetryAction({ onRetry }: { readonly onRetry: () => Promise<void> }) {
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+
+  async function retry() {
+    setPending(true);
+    try {
+      await onRetry();
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not retry thread")),
+        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+      });
+    }
+    setPending(false);
+  }
+
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void retry()}>
+        {pending ? gt`Retrying...` : gt`Retry now`}
       </InlineButton>
     </span>
   );
