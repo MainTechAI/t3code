@@ -12,6 +12,7 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildSettlementReviewPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -49,6 +50,8 @@ export interface Request<S extends Schema.Top> {
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
+// A review holds one of the settlement sweep's slots, so a stuck provider must not hold it forever.
+const SETTLEMENT_REVIEW_TIMEOUT = "2 minutes";
 
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
@@ -244,12 +247,29 @@ export function fromRunner(
     });
   });
 
+  const generateSettlementReview: ProviderTextGeneration["generateSettlementReview"] = Effect.fn(
+    `${name}.generateSettlementReview`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateSettlementReview",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: SETTLEMENT_REVIEW_TIMEOUT,
+      ...buildSettlementReviewPrompt({
+        threadTitle: input.threadTitle,
+        conversation: input.conversation,
+      }),
+    });
+    return { done: generated.done, reason: generated.reason.trim() };
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateSettlementReview,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

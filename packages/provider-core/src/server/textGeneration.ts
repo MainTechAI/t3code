@@ -121,6 +121,20 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface SettlementReviewGenerationInput {
+  cwd: string;
+  threadTitle: string;
+  /** The thread's conversation, oldest first, ending with its latest reply. */
+  conversation: string;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface SettlementReviewGenerationResult {
+  done: boolean;
+  reason: string;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -145,4 +159,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateSettlementReview: (
+    input: SettlementReviewGenerationInput,
+  ) => Effect.Effect<SettlementReviewGenerationResult, TextGenerationError>;
 }

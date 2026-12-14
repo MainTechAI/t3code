@@ -88,6 +88,7 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 ### Settlement rules and hooks
 
 - **Automatic settlement**: By default, environments settle threads after 7 days of inactivity or when their linked PR merges/closes (even while your apps are closed). Active work, pending questions/approvals, and waited-on background work block auto-settlement. Configure rules in **Settings → Threads** (per environment or **All environments**), including **Keep threads with a PR**.
+- **Auto-settle finished threads**: Turn it on in **Settings → Threads** to settle a thread as soon as its work is done instead of after days of inactivity. Once a run has completed, you have opened the thread, and it has been quiet for 10 minutes, your text generation model reads the conversation and settles the thread if nothing is left to do. It reads a thread once per reply. It never settles a thread that is unread, failed, snoozed, or waiting on an open pull request, and the other rules still apply to threads it keeps open.
 - **Per-thread override**: Click the thread's title above the chat → **Auto-settle behavior → Never** to exempt a single thread.
 - **Drag-to-settle** (web/desktop): Press and drag down/up from a thread's **Settle**, **Un-settle**, or **Wake** button to act on a contiguous range (`Esc` cancels).
 - **Offline settle/snooze**: Queues locally (**Pending** / **Waiting to sync**) and syncs on reconnect; remote changes take precedence if the thread changed in the meantime.

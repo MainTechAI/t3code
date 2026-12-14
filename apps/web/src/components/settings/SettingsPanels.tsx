@@ -597,6 +597,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
+    ...(settings.sidebarAutoSettleWhenDone !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone
+      ? [gt`Auto-settle finished threads`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -791,6 +794,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      sidebarAutoSettleWhenDone: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2060,6 +2064,9 @@ export function ThreadsSettingsPanel() {
   const supportsAutoSettlementScope = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
   );
+  const supportsAutoSettleWhenDone = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.threadAutoSettleWhenDone === true,
+  );
 
   const textGenerationTargets = useTextGenerationTargets({
     environmentId,
@@ -2238,6 +2245,39 @@ export function ThreadsSettingsPanel() {
               />
             }
           />
+
+          {supportsAutoSettleWhenDone ? (
+            <SettingsRow
+              serverScoped
+              settingKeys={["sidebarAutoSettleWhenDone"]}
+              {...setting("auto-settle-finished-threads")}
+              description={gt`The text generation model reads a thread once its work stops and you have seen the result, and settles it if nothing is left to do.`}
+              resetAction={
+                settings.sidebarAutoSettleWhenDone !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset auto-settle finished threads to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarAutoSettleWhenDone:
+                          DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <ScopedSwitch
+                  settingKeys={["sidebarAutoSettleWhenDone"]}
+                  checked={settings.sidebarAutoSettleWhenDone}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ sidebarAutoSettleWhenDone: Boolean(checked) })
+                  }
+                  aria-label={gt`Auto-settle finished threads`}
+                />
+              }
+            />
+          ) : null}
 
           <SettingsRow
             serverScoped
