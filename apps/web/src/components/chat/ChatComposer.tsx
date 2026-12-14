@@ -3616,7 +3616,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const voiceAudioRecorder = useVoiceAudioRecorder({
-    disabled: dictationDisabled || voiceInputActive,
+    disabled: dictationDisabled || voiceInputActive || speechInput.busyElsewhere,
     onRecorded: (file) => addComposerAttachmentsAndFocus([file]),
   });
 
@@ -4996,9 +4996,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         voiceAudioRecorder.available &&
                         !voiceInputActive
                       }
-                      disabled={dictationDisabled}
+                      disabled={dictationDisabled || speechInput.busyElsewhere}
                     />
-                    {speechControls}
+                    {voiceAudioRecorder.active ? null : speechControls}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}
                       open={speechInput.setup.open}

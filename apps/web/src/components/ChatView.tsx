@@ -3094,7 +3094,7 @@ export default function ChatView(props: ChatViewProps) {
                       attachments: [],
                     },
                     runtimeMode,
-                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    interactionMode: activeThreadShell.interactionMode,
                     dispatchMode: "queue",
                   },
                 });

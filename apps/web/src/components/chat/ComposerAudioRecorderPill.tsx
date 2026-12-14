@@ -35,10 +35,7 @@ export function ComposerAudioRecorderPill({
         {busy ? (
           <Spinner aria-hidden size="sm" />
         ) : (
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
-          />
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-destructive" />
         )}
         <span className="tabular-nums font-medium">
           {recorder.phase === "starting"
