@@ -78,6 +78,7 @@ function makeFakeBrowserWindow() {
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
       setSpellCheckerLanguages: vi.fn(),
       addWordToSpellCheckerDictionary: vi.fn(() => true),
+      removeWordFromSpellCheckerDictionary: vi.fn(() => true),
       webRequest: {
         onBeforeSendHeaders: vi.fn(),
       },
@@ -168,6 +169,8 @@ function makeFakeBrowserWindow() {
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
     addWordToSpellCheckerDictionary: webContents.session.addWordToSpellCheckerDictionary,
+    removeWordFromSpellCheckerDictionary:
+      webContents.session.removeWordFromSpellCheckerDictionary,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
@@ -1094,10 +1097,26 @@ describe("DesktopWindow", () => {
         assert.equal(popups.length, 1);
         const template = popups[0]?.template ?? [];
         const addItem = template.find((item) => item.label === "Add to dictionary");
+        const ignoreItem = template.find((item) => item.label === "Ignore");
         assert.isDefined(addItem, "expected 'Add to dictionary' item in spellcheck context menu");
+        assert.isDefined(ignoreItem, "expected 'Ignore' item in spellcheck context menu");
         assert.isDefined(addItem.click);
-        addItem.click({} as Electron.MenuItem, fakeWindow.window, {} as Electron.KeyboardEvent);
+        assert.isDefined(ignoreItem.click);
+
+        ignoreItem.click({} as Electron.MenuItem, fakeWindow.window, {} as Electron.KeyboardEvent);
         assert.deepEqual(fakeWindow.addWordToSpellCheckerDictionary.mock.calls, [["Roihu"]]);
+
+        // Closing the window clears session-ignored words so they don't persist permanently.
+        fakeWindow.windowListeners.get("closed")?.();
+        assert.deepEqual(fakeWindow.removeWordFromSpellCheckerDictionary.mock.calls, [["Roihu"]]);
+
+        // Adding permanently to dictionary does not get removed on close.
+        fakeWindow.addWordToSpellCheckerDictionary.mockClear();
+        fakeWindow.removeWordFromSpellCheckerDictionary.mockClear();
+        addItem.click({} as Electron.MenuItem, fakeWindow.window, {} as Electron.KeyboardEvent);
+        fakeWindow.windowListeners.get("closed")?.();
+        assert.deepEqual(fakeWindow.addWordToSpellCheckerDictionary.mock.calls, [["Roihu"]]);
+        assert.deepEqual(fakeWindow.removeWordFromSpellCheckerDictionary.mock.calls, []);
       }).pipe(Effect.provide(layer));
     }),
   );

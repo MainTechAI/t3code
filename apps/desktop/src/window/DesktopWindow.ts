@@ -53,6 +53,7 @@ import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
+import { createSpellCheckMenuHelper } from "./SpellCheckMenu.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
@@ -686,6 +687,10 @@ export const make = Effect.gen(function* () {
     });
 
     const contextMenuContents = new WeakSet<Electron.WebContents>();
+    const spellCheckMenu = createSpellCheckMenuHelper({
+      platform: environment.platform,
+      isDarkMode: () => shouldUseDarkColors,
+    });
     const installContextMenu = (
       ownerWindow: Electron.BrowserWindow,
       contents: Electron.WebContents,
@@ -725,13 +730,25 @@ export const make = Effect.gen(function* () {
           if (params.dictionarySuggestions.length === 0) {
             menuTemplate.push({ label: m(msg("No suggestions")), enabled: false });
           }
+          const addToDictionaryIcon = spellCheckMenu.getIcon("add-to-dictionary");
+          const ignoreWordIcon = spellCheckMenu.getIcon("ignore");
           menuTemplate.push(
             { type: "separator" },
             {
               label: m(msg("Add to dictionary")),
+              ...(addToDictionaryIcon ? { icon: addToDictionaryIcon } : {}),
               click: () => {
                 if (!contents.isDestroyed()) {
-                  contents.session.addWordToSpellCheckerDictionary(params.misspelledWord);
+                  spellCheckMenu.addToDictionary(contents.session, params.misspelledWord);
+                }
+              },
+            },
+            {
+              label: m(msg({ context: "spellcheck context menu item" })`Ignore`),
+              ...(ignoreWordIcon ? { icon: ignoreWordIcon } : {}),
+              click: () => {
+                if (!contents.isDestroyed()) {
+                  spellCheckMenu.ignoreForSession(contents.session, params.misspelledWord);
                 }
               },
             },
@@ -1225,6 +1242,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      spellCheckMenu.clearSessionIgnoredWords();
       closeThreadPopouts();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
