@@ -36,7 +36,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
-import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
+import type {
+  ProgressRow,
+  UnsequencedProjectEvent,
+} from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
@@ -45,7 +48,11 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
-import { makeWorkflowTranscriptResolver } from "./workflowTranscriptIdentity.ts";
+import {
+  normalizeTranscript,
+  prepareTranscriptKeys,
+  withTranscriptIds,
+} from "./workflowTranscriptIdentity.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 const RunSetup = Schema.Struct({
@@ -379,7 +386,6 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
-    const transcript = yield* makeWorkflowTranscriptResolver;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
     const liveEventsByThread = yield* RcMap.make({
       lookup: (_threadId: ThreadId) =>
@@ -392,7 +398,6 @@ const layerBase: Layer.Layer<
     const publishLiveEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
-        for (const { event } of events) transcript.committed(event);
         yield* PubSub.publishAll(liveEvents, events);
         for (const [type, pubsub] of liveEventsByType) {
           yield* PubSub.publishAll(
@@ -616,8 +621,7 @@ const layerBase: Layer.Layer<
         events,
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
-            const resolving = transcript.normalize(input);
-            const resolved = resolving ? yield* resolving : input;
+            const resolved = yield* normalizeTranscript(sql, input);
             const event = yield* keepNewerContextUsage(
               yield* keepRecordedAnswer(resolved),
               keepStoredContextUsage,
@@ -667,13 +671,22 @@ const layerBase: Layer.Layer<
     interface ProgressWrite {
       readonly event: OrchestrationV2DomainEvent;
       readonly prefix: ReadonlyArray<Statement.Statement<unknown>>;
-      readonly insert: Statement.Statement<{
-        readonly sequence: number;
-        readonly ordinal?: number;
-      }>;
+      readonly insert: Statement.Statement<ProgressRow>;
       readonly projections: ReadonlyArray<Statement.Statement<unknown>>;
       readonly payloadLength: number;
     }
+    const progressResult = (
+      input: OrchestrationV2DomainEvent,
+      row: ProgressRow | undefined,
+    ): OrchestrationV2StoredEvent | undefined => {
+      if (!row) return undefined;
+      const event = withTranscriptIds(input, row);
+      const normalized =
+        event.type === "turn-item.updated" && row.ordinal !== undefined
+          ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
+          : event;
+      return { sequence: row.sequence, commandId: null, event: normalized };
+    };
     type ProgressResult = OrchestrationV2StoredEvent | undefined | SqlError.SqlError;
     interface ProgressGroup {
       readonly writes: ProgressWrite[];
@@ -700,17 +713,9 @@ const layerBase: Layer.Layer<
                 statements.push(highWater);
                 return batch(statements).pipe(
                   Effect.map((results) =>
-                    writes.map(({ event }, i) => {
-                      const row = results[rows[i]!]![0] as
-                        | { sequence: number; ordinal?: number }
-                        | undefined;
-                      if (!row) return undefined;
-                      const normalized =
-                        event.type === "turn-item.updated" && row.ordinal !== undefined
-                          ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
-                          : event;
-                      return { sequence: row.sequence, commandId: null, event: normalized };
-                    }),
+                    writes.map(({ event }, i) =>
+                      progressResult(event, results[rows[i]!]![0] as ProgressRow | undefined),
+                    ),
                   ),
                 );
               };
@@ -776,8 +781,9 @@ const layerBase: Layer.Layer<
       if (batch !== undefined) batch.eventCount += input.events.length;
       const event = input.events[0];
       const prepareInsert = eventStore.prepareProgressInsert;
+      const keys =
+        event && input.events.length === 1 ? prepareTranscriptKeys(sql, event) : undefined;
       if (
-        batch === undefined &&
         event !== undefined &&
         input.events.length === 1 &&
         input.effects.length === 0 &&
@@ -786,16 +792,21 @@ const layerBase: Layer.Layer<
         input.unlessNativeThreadOwned === undefined &&
         prepareInsert &&
         projectionStore.prepareProgress &&
-        transcript.normalize(event) === undefined &&
-        Option.isNone(yield* Effect.serviceOption(sql.transactionService))
+        (batch === undefined
+          ? Option.isNone(yield* Effect.serviceOption(sql.transactionService))
+          : keys !== undefined)
       ) {
         const position =
           event.type === "turn-item.updated" &&
-          (event.payload.type === "dynamic_tool" || event.payload.type === "command_execution") &&
+          (event.payload.type === "dynamic_tool" ||
+            event.payload.type === "command_execution" ||
+            (keys &&
+              (event.payload.type === "reasoning" ||
+                event.payload.type === "assistant_message"))) &&
           input.moveTurnItemToEnd === undefined
             ? TurnItemPositionStore.preparePosition(sql, {
                 threadId: event.payload.threadId,
-                turnItemId: event.payload.id,
+                turnItemId: keys?.turnItemId ?? event.payload.id,
                 runId: event.payload.runId,
                 keepExisting: event.payload.status === "pending",
               })
@@ -808,16 +819,42 @@ const layerBase: Layer.Layer<
           event.type === "plan.updated" ||
           (event.type === "provider-turn.updated" && event.payload.tokenUsage !== undefined)
         ) {
-          const insert = yield* prepareInsert(event, position?.ordinal, input.skipUnchangedNode);
+          const insert = yield* prepareInsert(
+            event,
+            position?.ordinal,
+            input.skipUnchangedNode,
+            keys,
+          );
+          const prefix = position?.writes ?? [];
+          if (keys?.reclaim) prefix.unshift(keys.reclaim);
+          const previousTouch = batch?.projection.threadTouches.get(event.threadId);
           const projections = yield* projectionStore.prepareProgress(
             event,
             insert.payloadJson,
             position?.ordinal,
           );
+          if (batch !== undefined) {
+            // This provider batch already holds the transaction. Keep its deferred
+            // publication and preserve the prior thread time when a node was unchanged.
+            const results = yield* sql.batch([...prefix, insert.statement, ...projections]);
+            const stored = progressResult(
+              event,
+              results[prefix.length]?.[0] as ProgressRow | undefined,
+            );
+            if (!stored) {
+              if (previousTouch === undefined)
+                batch.projection.threadTouches.delete(event.threadId);
+              else batch.projection.threadTouches.set(event.threadId, previousTouch);
+              return [];
+            }
+            batch.projection.projectedSequence = stored.sequence;
+            batch.publish.push(publishStoredEvents([stored], []));
+            return [stored];
+          }
           return yield* coordinator.barrier(
             writeProgress({
               event,
-              prefix: position?.writes ?? [],
+              prefix,
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
               projections,
