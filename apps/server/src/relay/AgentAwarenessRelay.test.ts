@@ -1014,6 +1014,35 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("alerts a completion that background work held through a quiet check", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      const completedA = shell({
+        status: "completed",
+        latestRunId: RunId.make("A"),
+        latestRunCompletedAt: yield* DateTime.now,
+      });
+      for (const next of [
+        {
+          ...completedA,
+          pendingBackgroundTasks: [{ taskId: "work", kind: "command", awaited: true }] as const,
+        },
+        shell({ latestRunId: RunId.make("B") }),
+        completedA,
+      ]) {
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      }
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running", "completed"],
+      );
+    }),
+  );
+
   it.effect("stops publishing after the relay rejects the link until it is relinked", () =>
     Effect.gen(function* () {
       let rejectLink = true;

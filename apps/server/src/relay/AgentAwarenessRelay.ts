@@ -340,7 +340,7 @@ const waitingUser = (thread: AgentAwarenessThread | null) =>
 /** A thread's runs as the relay saw them. */
 interface RunMemory {
   readonly firstSeenAt: number;
-  /** The newest run seen working. */
+  /** The newest run seen working, or seen ended without having been seen working. */
   workingRunId: string | null;
   /** The newest run end seen, and whether the phone may still lack it. */
   end: { readonly key: string; owed: boolean } | null;
@@ -729,18 +729,6 @@ export const make = Effect.gen(function* () {
       threadShell !== null &&
       showsEarlierRun(threadShell, runs) &&
       runs.end?.owed === false;
-    // A settle after the end dismisses it. A settle from before the end, as when a late report
-    // lands on a settled thread, hides it without showing it, so the end stays owed.
-    const markEndHandled = (
-      handled = threadShell?.settledOverride !== "settled" ||
-        (threadShell.settledAt != null &&
-          threadShell.latestRunCompletedAt != null &&
-          DateTime.isGreaterThan(threadShell.settledAt, threadShell.latestRunCompletedAt)),
-    ) => {
-      if (handled && runs?.end != null && threadShell?.latestRunCompletedAt != null) {
-        runs.end.owed = false;
-      }
-    };
     const thread =
       threadShell === null || threadShell.archivedAt !== null
         ? Option.none<AgentAwarenessThread>()
@@ -755,6 +743,24 @@ export const make = Effect.gen(function* () {
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
       showsAnsweredEarlierRun,
     });
+    // Background work or a user wait can hold an ended run, and that state is not its end.
+    const endHeld =
+      snapshot.state !== null &&
+      snapshot.state.phase !== "completed" &&
+      snapshot.state.phase !== "failed";
+    // A settle after the end dismisses it. A settle from before the end, as when a late report
+    // lands on a settled thread, hides it without showing it, so the end stays owed.
+    const markEndHandled = (
+      handled = !endHeld &&
+        (threadShell?.settledOverride !== "settled" ||
+          (threadShell.settledAt != null &&
+            threadShell.latestRunCompletedAt != null &&
+            DateTime.isGreaterThan(threadShell.settledAt, threadShell.latestRunCompletedAt))),
+    ) => {
+      if (handled && runs?.end != null && threadShell?.latestRunCompletedAt != null) {
+        runs.end.owed = false;
+      }
+    };
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     if (
