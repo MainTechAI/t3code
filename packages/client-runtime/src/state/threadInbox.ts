@@ -223,7 +223,8 @@ export function createInboxReturnTracker() {
       endedAt: number | null;
       orderedAt: string | null;
       workingRequestedAt: number | null;
-      quietHold: boolean;
+      /** Set while only a quiet run's work holds the thread, with the shown run's request time. */
+      quietHold: { readonly shownRequestedAt: number | null } | null;
     }
   >();
   const returns = new Map<string, number>();
@@ -329,16 +330,26 @@ export function createInboxReturnTracker() {
         const requestedAt = toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined);
         // The server marks waits a hidden quiet run owns, for a client that never saw that run.
         const tasks = thread.pendingBackgroundTasks;
+        const heldByQuietRun =
+          !thread.remoteWorking &&
+          thread.runtime?.status === "idle" &&
+          tasks !== undefined &&
+          tasks.some(backgroundTaskHoldsCompletion) &&
+          tasks.every((task) => task.quietRun === true || !backgroundTaskHoldsCompletion(task));
         const quietHold = actual
-          ? !thread.remoteWorking &&
-            thread.runtime?.status === "idle" &&
-            tasks !== undefined &&
-            tasks.some(backgroundTaskHoldsCompletion) &&
-            tasks.every((task) => task.quietRun === true || !backgroundTaskHoldsCompletion(task))
-          : previous?.quietHold === true;
+          ? heldByQuietRun
+            ? { shownRequestedAt: requestedAt }
+            : null
+          : (previous?.quietHold ?? null);
+        // The hold ends on the run it showed. A newer run seen then, or during the grace, is a
+        // result: another run finished, or the quiet run reported late.
+        const quietFallback =
+          quietHold !== null &&
+          (requestedAt === null ||
+            (quietHold.shownRequestedAt !== null && requestedAt <= quietHold.shownRequestedAt));
         const fellBack =
           !actual &&
-          (quietHold ||
+          (quietFallback ||
             (previous?.workingRequestedAt != null &&
               (requestedAt ?? 0) < previous.workingRequestedAt));
         // Keep the newest run seen while working: a quiet run makes the shell show an older one.
@@ -367,7 +378,7 @@ export function createInboxReturnTracker() {
           endedAt,
           orderedAt,
           workingRequestedAt: working ? newestRequestedAt : null,
-          quietHold: working && quietHold,
+          quietHold: working ? quietHold : null,
         });
       }
       for (const key of states.keys()) {

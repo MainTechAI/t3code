@@ -145,6 +145,38 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.returnedAt(returned)).toBeUndefined();
   });
 
+  it("stamps a newer result seen when a quiet check's wait ends, not the run it showed", () => {
+    const run = (id: string, requestedAt: string) => ({
+      runId: RunId.make(id),
+      status: "completed" as const,
+      assistantMessageId: null,
+      requestedAt,
+      startedAt: requestedAt,
+      completedAt: requestedAt,
+    });
+    const shown = { ...thread("a", false), latestRun: run("shown", "1970-01-01T00:00:01Z") };
+    const held = {
+      ...shown,
+      runtime: { ...thread("a", true).runtime!, status: "idle" as const },
+      pendingBackgroundTasks: [
+        { kind: "command", taskId: "wait", awaited: true, quietRun: true },
+      ] as const,
+    };
+    const result = { ...shown, latestRun: run("result", "1970-01-01T00:00:09Z") };
+    for (const [after, returned] of [
+      [[shown], false],
+      [[result], true],
+      // The result lands during the grace.
+      [[shown, result], true],
+    ] as const) {
+      const tracker = createInboxReturnTracker();
+      tracker.observe([held]);
+      for (const next of after) tracker.observe([next]);
+      vi.advanceTimersByTime(2_000);
+      expect(tracker.returnedAt(shown) !== undefined).toBe(returned);
+    }
+  });
+
   it("stamps only stable returns and sorts them in their actual return order", () => {
     const tracker = createInboxReturnTracker();
     const a = { ...thread("a", false), createdAt: "1970-01-01T00:00:00Z" };
