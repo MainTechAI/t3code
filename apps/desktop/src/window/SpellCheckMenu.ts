@@ -46,10 +46,10 @@ function buildSpellCheckIcon(
   darkMode: boolean,
   platform: NodeJS.Platform,
 ): Electron.NativeImage | undefined {
-  if (typeof Electron.nativeImage?.createFromBitmap !== "function") {
-    return undefined;
-  }
   try {
+    if (typeof Electron.nativeImage?.createFromBitmap !== "function") {
+      return undefined;
+    }
     const grid = kind === "add-to-dictionary" ? ADD_TO_DICTIONARY_GRID : IGNORE_WORD_GRID;
     const size = 16;
     const buffer = Buffer.alloc(size * size * 4);
