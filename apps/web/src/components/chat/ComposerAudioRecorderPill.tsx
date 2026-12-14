@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { XIcon } from "lucide-react";
+import { AudioLinesIcon, XIcon } from "lucide-react";
 
 import {
   formatAudioRecordingDuration,
@@ -12,10 +12,17 @@ import { StopGlyph } from "./ComposerSpeechButton";
 
 export function ComposerAudioRecorderPill({
   recorder,
+  showRecordButton = false,
+  disabled = false,
 }: {
   readonly recorder: VoiceAudioRecorderController;
+  readonly showRecordButton?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
 }) {
   const gt = useGT();
+  const recordLabel = gt({
+    context: "attach menu item, records raw microphone audio",
+  })`Record voice note`;
 
   if (recorder.active) {
     const busy = recorder.phase === "starting" || recorder.phase === "stopping";
@@ -89,6 +96,28 @@ export function ComposerAudioRecorderPill({
           <XIcon className="size-3.5" />
         </Button>
       </div>
+    );
+  }
+
+  if (showRecordButton && recorder.available) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={recordLabel}
+            disabled={disabled}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => void recorder.start()}
+            className="shrink-0"
+          />
+        }
+        label={recordLabel}
+      >
+        <AudioLinesIcon />
+      </SharedTooltipTrigger>
     );
   }
 
