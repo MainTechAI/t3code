@@ -3737,7 +3737,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           text: "Check the PR.",
           attachments: [],
           modelSelection,
+          outputSchema: { type: "object" },
           dispatchMode: { type: start ? "start_immediately" : "queue_after_active" },
+        });
+      const settle = (key: string) =>
+        orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make(`runtime-layer-scheduled-settled-${key}`),
+          threadId,
         });
       const check = (key: string, answer: string, queueNext?: string) =>
         Effect.gen(function* () {
@@ -3800,7 +3807,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const stored = yield* projectionStore.getThreadShell(threadId);
         return [memory.latestRunId, stored?.latestRunId];
       });
-      yield* check("quiet", " \n");
+      const quiet = yield* check("quiet", " \n");
       assert.deepEqual(yield* latestRunIds, [null, null]);
       const report = yield* check("report", "PR checks are failing.");
       const wake = yield* Fiber.join(unsettled);
@@ -3810,11 +3817,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.isNotNull(thread.unsettledAt);
       assert.deepEqual(yield* latestRunIds, [report.runId, report.runId]);
 
+      // The quiet check ended before this settle. The result it gives late still reopens the thread.
+      yield* TestClock.adjust("1 second");
+      yield* settle("settle-before-result");
+      yield* TestClock.adjust("1 second");
       yield* orchestrator.dispatch({
-        type: "thread.settle",
-        commandId: CommandId.make("runtime-layer-scheduled-settled-resettle"),
+        type: "run.output.submit",
+        commandId: CommandId.make("runtime-layer-scheduled-settled-result"),
         threadId,
+        runId: quiet.runId,
+        value: { status: "offline" },
       });
+      yield* worker.drain();
+      assert.isNull((yield* projectionStore.getThread(threadId)).settledOverride);
+
+      yield* settle("resettle");
       const unsettledAgain = yield* nextUnsettle;
       const masked = yield* check("masked", "PR checks are failing again.", "next");
       const maskedWake = yield* Fiber.join(unsettledAgain);

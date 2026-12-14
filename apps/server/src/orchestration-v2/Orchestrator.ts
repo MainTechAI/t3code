@@ -19125,8 +19125,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
   // A scheduled check leaves a settled thread settled. The thread returns once a run from after
   // the settle reports or fails, or a question, move request or user-marked wait comes up. Only a
-  // run that kept the thread settled is that new. The ended run decides for itself, so a newer
-  // queued check cannot hide its report.
+  // run that kept the thread settled is that new, or an ended one that gives its result after the
+  // settle. The ended run decides for itself, so a newer queued check cannot hide its report.
   const wakeSettledThread: OrchestratorV2Shape["wakeSettledThread"] = Effect.fn(
     "Orchestrator.wakeSettledThread",
   )(
@@ -19151,12 +19151,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           );
           const run = records.runs.find((candidate) => candidate.id === endedRunId);
-          return (
-            run !== undefined &&
-            (run.status === "completed" || run.status === "failed") &&
-            since(run.requestedAt) &&
-            !isSilentRunForShell(run, records)
-          );
+          if (run === undefined || (run.status !== "completed" && run.status !== "failed")) {
+            return false;
+          }
+          // A result given after the run ended is new at the time it was given.
+          const resultAt =
+            run.output === undefined ? null : DateTime.makeUnsafe(run.output.submittedAt);
+          const lateResult =
+            resultAt !== null &&
+            run.completedAt !== null &&
+            !DateTime.isLessThan(resultAt, run.completedAt) &&
+            since(resultAt);
+          return (since(run.requestedAt) || lateResult) && !isSilentRunForShell(run, records);
         }
         // A move request waits on the user without a runtime request, and the shell hides
         // background work while a run is active, so read only waiting handoffs and direct
