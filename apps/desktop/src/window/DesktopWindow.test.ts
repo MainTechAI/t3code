@@ -1076,22 +1076,19 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("context-menu listener was not registered");
         }
 
-        contextMenu(
-          { preventDefault: vi.fn() },
-          {
-            misspelledWord: "Roihu",
-            dictionarySuggestions: ["Rohu", "Rohus"],
-            linkURL: "",
-            mediaType: "none",
-            editFlags: {
-              canCut: true,
-              canCopy: true,
-              canPaste: true,
-              canSelectAll: true,
-            },
-            menuSourceType: "mouse",
-          } as unknown as Electron.ContextMenuParams,
-        );
+        contextMenu({ preventDefault: vi.fn() }, {
+          misspelledWord: "Roihu",
+          dictionarySuggestions: ["Rohu", "Rohus"],
+          linkURL: "",
+          mediaType: "none",
+          editFlags: {
+            canCut: true,
+            canCopy: true,
+            canPaste: true,
+            canSelectAll: true,
+          },
+          menuSourceType: "mouse",
+        } as unknown as Electron.ContextMenuParams);
         yield* Effect.promise(() => Promise.resolve());
 
         assert.equal(popups.length, 1);

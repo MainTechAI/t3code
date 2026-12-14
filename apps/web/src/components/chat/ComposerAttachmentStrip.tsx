@@ -808,23 +808,14 @@ export function ComposerAttachButton({
     );
   }
   const triggerAriaLabel = onPickFolder ? gt`Attach files or a folder` : gt`Attach files`;
-  const triggerTooltip = onPickFolder ? (
-    <T>Attach files or a folder</T>
-  ) : (
-    <T>Attach files</T>
-  );
+  const triggerTooltip = onPickFolder ? <T>Attach files or a folder</T> : <T>Attach files</T>;
   return (
     <Menu>
       <SharedTooltipTrigger
         render={
           <MenuTrigger
             render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={triggerAriaLabel}
-              />
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={triggerAriaLabel} />
             }
           />
         }

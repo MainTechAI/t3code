@@ -3089,6 +3089,7 @@ export default function ChatView(props: ChatViewProps) {
                     message: {
                       messageId: newMessageId(),
                       role: "user",
+                      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the coding agent stays English
                       text: "Continue where you left off.",
                       attachments: [],
                     },

@@ -156,7 +156,9 @@ export function useVoiceAudioRecorder(input: {
 
     if (!available) {
       setError(
-        m(msg("Voice note recording is unavailable in this browser. Use HTTPS or the desktop app.")),
+        m(
+          msg("Voice note recording is unavailable in this browser. Use HTTPS or the desktop app."),
+        ),
       );
       return;
     }
@@ -180,7 +182,9 @@ export function useVoiceAudioRecorder(input: {
         typeof MediaRecorder.isTypeSupported === "function"
           ? pickRecordingMimeType((candidate) => MediaRecorder.isTypeSupported(candidate))
           : undefined;
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       current.recorder = recorder;
 
       for (const track of stream.getTracks()) {
