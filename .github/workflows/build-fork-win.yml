@@ -1,0 +1,100 @@
+name: Build Fork Windows Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "Target Windows architecture"
+        required: false
+        default: x64
+        type: choice
+        options:
+          - x64
+          - arm64
+
+permissions:
+  contents: read
+
+jobs:
+  build-win:
+    name: Build Windows NSIS (${{ inputs.arch || 'x64' }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: ${{ (inputs.arch || 'x64') == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+
+      - name: Ensure Visual Studio Spectre libraries
+        shell: pwsh
+        env:
+          BUILD_ARCH: ${{ inputs.arch || 'x64' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $toolComponent = if ($env:BUILD_ARCH -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+          $spectreComponent = if ($env:BUILD_ARCH -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre' } else { 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre' }
+          $spectreArch = if ($env:BUILD_ARCH -eq 'arm64') { 'arm64' } else { 'x64' }
+
+          $install = & $vswhere -latest -products * -requires $toolComponent -property installationPath
+          if (-not $install) {
+            throw "Visual Studio installation with $toolComponent not found."
+          }
+
+          $msvcToolset = Get-ChildItem (Join-Path $install 'VC\Tools\MSVC') -Directory |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          $spectreDir = Join-Path $msvcToolset.FullName "lib\spectre\$spectreArch"
+          if (Test-Path $spectreDir) {
+            Write-Host "Spectre libraries already present at $spectreDir"
+            exit 0
+          }
+
+          Write-Host "Installing $spectreComponent into $install..."
+          $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+          $proc = Start-Process -FilePath $setup -ArgumentList @(
+            'modify',
+            '--installPath', $install,
+            '--add', $spectreComponent,
+            '--quiet',
+            '--norestart'
+          ) -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+            throw "Visual Studio Installer exited with code $($proc.ExitCode)"
+          }
+          if (-not (Test-Path $spectreDir)) {
+            throw "Spectre libraries still missing at $spectreDir after install."
+          }
+
+      - name: Build Windows desktop installer
+        shell: bash
+        run: |
+          node scripts/build-desktop-artifact.ts \
+            --platform win \
+            --target nsis \
+            --arch "${{ inputs.arch || 'x64' }}" \
+            --verbose
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t3-code-fork-win-${{ inputs.arch || 'x64' }}
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/*.yml
+          if-no-files-found: error
+          retention-days: 14
