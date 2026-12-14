@@ -409,6 +409,28 @@ describe("settlement review", () => {
       }),
     ).toBe(false);
   });
+
+  it("keeps offering a finished thread while the user looks at it again", () => {
+    const activityAtMs = NOW_MS - 2 * HOUR_MS;
+    const suggest = (
+      thread: SettlementShell,
+      review: { activityAtMs: number; done: boolean; reason: string } | undefined,
+    ) => ThreadSettlementService.settlementSuggestion({ thread, review, nowMs: NOW_MS });
+    const done = { activityAtMs, done: true, reason: "Merged and confirmed." };
+    expect(suggest(shell(finished), done)).toEqual({
+      threadId: shell(finished).id,
+      reason: "Merged and confirmed.",
+    });
+    // Opening it again would hold back an automatic settle, but the offer stays.
+    const reopened = shell({ ...finished, lastVisitedAt: at(-60_000) });
+    expect(settle(reopened, done)).toBeNull();
+    expect(suggest(reopened, done)).not.toBeNull();
+    expect(suggest(shell(finished), undefined)).toBeNull();
+    expect(suggest(shell(finished), { ...done, done: false })).toBeNull();
+    // A new message, or a snooze, makes the verdict stale.
+    expect(suggest(shell({ ...finished, latestUserMessageAt: at(-HOUR_MS) }), done)).toBeNull();
+    expect(suggest(shell({ ...finished, pinnedAt: at(-DAY_MS) }), done)).toBeNull();
+  });
 });
 
 describe("isSnoozed", () => {

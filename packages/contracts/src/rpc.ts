@@ -446,6 +446,7 @@ import {
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
+  ThreadSettleSuggestion,
   ServerSettings,
   ServerSettingsError,
   ServerSettingsUpdateResult,
@@ -641,6 +642,8 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  serverSubscribeSettleSuggestions: "server.subscribeSettleSuggestions",
+  serverDismissSettleSuggestion: "server.dismissSettleSuggestion",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1090,6 +1093,23 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+/** Every thread currently offered for settling; each change sends the whole list. */
+const WsServerSubscribeSettleSuggestionsRpc = Rpc.make(
+  WS_METHODS.serverSubscribeSettleSuggestions,
+  {
+    payload: Schema.Struct({}),
+    success: Schema.Array(ThreadSettleSuggestion),
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  },
+);
+
+/** The user keeps the thread open: it is not offered again until it has new activity. */
+const WsServerDismissSettleSuggestionRpc = Rpc.make(WS_METHODS.serverDismissSettleSuggestion, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2754,6 +2774,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerSubscribeSettleSuggestionsRpc,
+  WsServerDismissSettleSuggestionRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

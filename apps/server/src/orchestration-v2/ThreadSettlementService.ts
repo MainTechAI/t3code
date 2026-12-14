@@ -13,6 +13,7 @@ import {
   type ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
+  type ThreadSettleSuggestion,
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
@@ -211,12 +212,13 @@ export const isSnoozed = ProjectionStore.isSnoozed;
 
 /**
  * The activity a model may judge, or null while the thread is not one to judge: its last run must
- * have completed with nothing newer, the user must have seen the result and left it, and no pull
- * request may still decide the thread. A thread the user snoozed asked to be seen again.
+ * have completed with nothing newer, the user must have seen the result and left it for `quietMs`,
+ * and no pull request may still decide the thread. A thread the user snoozed asked to be seen again.
  */
 export function settlementReviewActivityAtMs(
   thread: ProjectionStore.ProjectionSettlementCandidate,
   nowMs: number,
+  quietMs = SETTLEMENT_REVIEW_QUIET_MS,
 ): number | null {
   if (isDelegatedAppThread(thread) || !isAutoSettlementCandidate(thread, nowMs)) return null;
   if (thread.status !== "completed") return null;
@@ -225,7 +227,7 @@ export function settlementReviewActivityAtMs(
   if (completedAtMs === null || activityAtMs > completedAtMs) return null;
   const visitedAtMs = toMillis(thread.lastVisitedAt);
   if (visitedAtMs !== null && visitedAtMs < completedAtMs) return null;
-  if (Math.max(activityAtMs, visitedAtMs ?? activityAtMs) > nowMs - SETTLEMENT_REVIEW_QUIET_MS) {
+  if (Math.max(activityAtMs, visitedAtMs ?? activityAtMs) > nowMs - quietMs) {
     return null;
   }
   if (
@@ -250,6 +252,21 @@ export function settlementReviewDue(input: {
 }): boolean {
   const activityAtMs = settlementReviewActivityAtMs(input.thread, input.nowMs);
   return activityAtMs !== null && input.review?.activityAtMs !== activityAtMs;
+}
+
+/**
+ * The offer to settle a thread a model found finished. Opening the thread again keeps the offer,
+ * though it holds back an automatic settle: here the user decides, so nothing can surprise them.
+ */
+export function settlementSuggestion(input: {
+  readonly thread: ProjectionStore.ProjectionSettlementCandidate;
+  readonly review: SettlementReviews.SettlementReview | undefined;
+  readonly nowMs: number;
+}): ThreadSettleSuggestion | null {
+  const { review, thread } = input;
+  if (review?.done !== true) return null;
+  if (review.activityAtMs !== settlementReviewActivityAtMs(thread, input.nowMs, 0)) return null;
+  return { threadId: thread.id, reason: review.reason };
 }
 
 export function resolveAutoSettlementAt(input: {
@@ -341,19 +358,31 @@ function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerS
   );
 }
 
+/** Suggestions settle nothing, so they are not automatic settlement; they only ask for reviews. */
+function settleSuggestionsConfigured(settings: import("@t3tools/contracts").ServerSettings) {
+  return (
+    settings.sidebarSettleSuggestions ||
+    Object.values(settings.projectSettingsOverrides).some(
+      (entry) => entry.sidebarSettleSuggestions === true,
+    )
+  );
+}
+
 function autoSettlementSettingsKey(settings: import("@t3tools/contracts").ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,
     settings.sidebarAutoSettleKeepPullRequests,
     settings.sidebarAutoSettleWhenDone,
+    settings.sidebarSettleSuggestions,
     Object.entries(settings.projectSettingsOverrides)
       .filter(
         ([, entry]) =>
           entry.sidebarAutoSettleOnMerge !== undefined ||
           entry.sidebarAutoSettleAfterDays !== undefined ||
           entry.sidebarAutoSettleKeepPullRequests !== undefined ||
-          entry.sidebarAutoSettleWhenDone !== undefined,
+          entry.sidebarAutoSettleWhenDone !== undefined ||
+          entry.sidebarSettleSuggestions !== undefined,
       )
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([projectId, entry]) => [
@@ -364,6 +393,7 @@ function autoSettlementSettingsKey(settings: import("@t3tools/contracts").Server
           : entry.sidebarAutoSettleAfterDays,
         entry.sidebarAutoSettleKeepPullRequests ?? "inherit",
         entry.sidebarAutoSettleWhenDone ?? "inherit",
+        entry.sidebarSettleSuggestions ?? "inherit",
       ]),
   ]);
 }
@@ -414,8 +444,9 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
+    const suggestionsEnabled = settleSuggestionsConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
-    if (threads.length === 0) return;
+    if (threads.length === 0) return yield* reviews.suggest([], threadId);
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     for (const [key, readAtMs] of quietOpenReadAt) {
@@ -424,7 +455,7 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-        (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
+        (automaticSettlementEnabled || suggestionsEnabled || isDelegatedAppThread(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 
@@ -490,11 +521,13 @@ export const make = Effect.gen(function* () {
 
     const deferred = new Set<ThreadId>();
     const dueReviews: Array<(typeof candidates)[number]> = [];
+    const suggested: Array<ThreadSettleSuggestion> = [];
     const lookupCandidates = (yield* Effect.forEach(
       candidates,
       (thread) => {
         if (isDelegatedAppThread(thread)) return settleThread(thread, null);
         const projectSettings = resolveProjectSettings(settings, thread.projectId).settings;
+        const review = reviews.get(thread.id);
         // Skip no-op decisions; actual settlement still reads fresh settings before dispatch.
         const settledAt = resolveAutoSettlementAt({
           thread,
@@ -504,16 +537,25 @@ export const make = Effect.gen(function* () {
           autoSettleOnMerge: projectSettings.sidebarAutoSettleOnMerge,
           autoSettleKeepPullRequests: projectSettings.sidebarAutoSettleKeepPullRequests,
           autoSettleWhenDone: projectSettings.sidebarAutoSettleWhenDone,
-          review: reviews.get(thread.id),
+          review,
         });
         if (
           settledAt === null &&
-          projectSettings.sidebarAutoSettleWhenDone &&
-          settlementReviewDue({ thread, review: reviews.get(thread.id), nowMs })
+          (projectSettings.sidebarAutoSettleWhenDone || projectSettings.sidebarSettleSuggestions) &&
+          settlementReviewDue({ thread, review, nowMs })
         ) {
           dueReviews.push(thread);
         }
-        if (settledAt === null) return Effect.succeed(thread);
+        if (
+          settledAt === null &&
+          projectSettings.sidebarSettleSuggestions &&
+          !projectSettings.sidebarAutoSettleWhenDone
+        ) {
+          const suggestion = settlementSuggestion({ thread, review, nowMs });
+          if (suggestion !== null) suggested.push(suggestion);
+        }
+        // Suggestions settle nothing, so on their own they start no pull request lookups.
+        if (settledAt === null) return Effect.succeed(automaticSettlementEnabled ? thread : null);
         if (
           projectSettings.sidebarAutoSettleKeepPullRequests &&
           thread.branch !== null &&
@@ -535,6 +577,7 @@ export const make = Effect.gen(function* () {
           thread.linkedPullRequest != null ||
           thread.branchPullRequest != null,
       );
+    yield* reviews.suggest(suggested, threadId);
     // Newest first: a thread that just stopped is the one the user expects to see settle.
     yield* Effect.forEach(
       dueReviews.toSorted((left, right) => threadActivityAtMs(right) - threadActivityAtMs(left)),
@@ -888,7 +931,7 @@ export const make = Effect.gen(function* () {
         yield* settingsService.getSettings,
         thread.projectId,
       ).settings;
-      if (!settings.sidebarAutoSettleWhenDone) return;
+      if (!settings.sidebarAutoSettleWhenDone && !settings.sidebarSettleSuggestions) return;
       const activityAtMs = settlementReviewActivityAtMs(thread, nowMs);
       if (activityAtMs === null || reviews.get(threadId)?.activityAtMs === activityAtMs) return;
       const project = Option.getOrUndefined(yield* projectStore.getShell(thread.projectId));
@@ -1129,6 +1172,9 @@ export const make = Effect.gen(function* () {
         return event.payload.status !== "starting" && event.payload.status !== "running"
           ? enqueueThread(event.threadId)
           : Effect.void;
+      // New work withdraws the offer at once, so agreeing to it cannot settle a working thread.
+      case "run.created":
+        return reviews.suggest([], event.threadId);
       case "run.updated":
         return ["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
           event.payload.status,

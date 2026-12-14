@@ -19048,6 +19048,7 @@
   "388f38e8ab00ab3f": "Mantener los hilos con PR",
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "2782daac7617eb0c": "Resolver automáticamente los hilos terminados",
+  "575317432996ff0d": "Sugerir hilos para resolver",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
   "d5110e041bd41b25": "Opciones de posponer",
@@ -19183,6 +19184,8 @@
   "044afcb0ca6a65e0": "Restablecer la resolución automática al fusionar al valor predeterminado",
   "1647aefbb656482a": "El modelo de generación de texto lee un hilo cuando su trabajo se detiene y ya has visto el resultado, y lo resuelve si no queda nada por hacer.",
   "fe81a5359246a50a": "Restablecer la resolución automática de hilos terminados al valor predeterminado",
+  "2551985765e05610": "El modelo de generación de texto lee un hilo cuando su trabajo se detiene y ya has visto el resultado, y lo marca si no queda nada por hacer. No se resuelve nada hasta que aceptes.",
+  "c7f74e76f95c7faf": "Restablecer las sugerencias de resolución al valor predeterminado",
   "b15891e39aabdcdc": "Los hilos de la barra lateral sin actividad durante este tiempo se resuelven automáticamente.",
   "f04a742044ab187f": "Restablecer la resolución automática al valor predeterminado",
   "35529621835469c0": "Cualquier actividad nueva quita automáticamente un hilo de resueltos.",
@@ -21182,6 +21185,7 @@
   "94f4f71d712505e4": "claude contexto compactación inactivo caché tokens uso resumen reanudar",
   "3792d438dd71b999": "pull request fusionar cerrada automáticamente barra lateral",
   "425b14af0e4aba80": "terminado completo modelo ia inteligente automáticamente barra lateral generación de texto",
+  "b412f98f2bbf8af6": "sugerir sugerencia marcar terminado completo modelo ia análisis barra lateral generación de texto",
   "6481013eafb34fdb": "pull request inactividad resolución automática fusionar cerrar barra lateral",
   "f1c5283ef348ebb4": "hilo tiempo de espera actividad barra lateral",
   "06fc34ffaa476b64": "notificación sonido alerta finalización respuesta aprobación escritorio",
@@ -21441,6 +21445,24 @@
   "ed6d7d499e49f776": ", en curso",
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
+  "c32588679ff39e16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo parece terminado"],
+        "other": [["count"], " hilos parecen terminados"]
+      }
+    ]
+  ],
+  "bdc24968813eff24": "¿Resolver automáticamente los hilos terminados?",
+  "86ec81215e097c6a": "Parece terminado",
+  "68205fec34846b95": "El modelo de generación de texto los leyó y no encontró nada por hacer. No se resuelve nada hasta que aceptes.",
+  "0abe870ba6d8918f": "Resolver todos",
+  "9de9e451a92c8f67": "Dejar de sugerir",
+  "9a4db49a2e39af30": "A partir de ahora, los hilos como estos se resuelven solos cuando ya has visto el resultado. Puedes desactivarlo en Ajustes.",
+  "3be75567b620ed9b": "Resolver siempre",
+  "3211a8ee83c9cea0": "No está terminado",
   "0d3c18666db35887": ["Acciones del grupo ", ["name"]],
   "e63f39d2dec63ede": "Desfijar grupo",
   "9f574222c0dc9b59": "Fijar grupo",

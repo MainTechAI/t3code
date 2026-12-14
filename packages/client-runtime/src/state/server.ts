@@ -1999,6 +1999,15 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverReclaimDatabaseSpace,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    settleSuggestions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:settle-suggestions",
+      tag: WS_METHODS.serverSubscribeSettleSuggestions,
+      idleTtlMs: 0,
+    }),
+    dismissSettleSuggestion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:dismiss-settle-suggestion",
+      tag: WS_METHODS.serverDismissSettleSuggestion,
+    }),
     storageCleanupReport: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:storage-cleanup-report",
       tag: WS_METHODS.serverGetStorageCleanupReport,

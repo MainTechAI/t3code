@@ -600,6 +600,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleWhenDone !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone
       ? [gt`Auto-settle finished threads`]
       : []),
+    ...(settings.sidebarSettleSuggestions !== DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions
+      ? [gt`Suggest threads to settle`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -795,6 +798,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       sidebarAutoSettleWhenDone: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone,
+      sidebarSettleSuggestions: DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2067,6 +2071,9 @@ export function ThreadsSettingsPanel() {
   const supportsAutoSettleWhenDone = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettleWhenDone === true,
   );
+  const supportsSettleSuggestions = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.threadSettleSuggestions === true,
+  );
 
   const textGenerationTargets = useTextGenerationTargets({
     environmentId,
@@ -2274,6 +2281,39 @@ export function ThreadsSettingsPanel() {
                     updateSettings({ sidebarAutoSettleWhenDone: Boolean(checked) })
                   }
                   aria-label={gt`Auto-settle finished threads`}
+                />
+              }
+            />
+          ) : null}
+
+          {/* Settling finished threads outright leaves nothing to suggest. */}
+          {supportsSettleSuggestions && !settings.sidebarAutoSettleWhenDone ? (
+            <SettingsRow
+              serverScoped
+              settingKeys={["sidebarSettleSuggestions"]}
+              {...setting("suggest-threads-to-settle")}
+              description={gt`The text generation model reads a thread once its work stops and you have seen the result, and marks it if nothing is left to do. Nothing settles until you agree.`}
+              resetAction={
+                settings.sidebarSettleSuggestions !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset settle suggestions to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarSettleSuggestions: DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <ScopedSwitch
+                  settingKeys={["sidebarSettleSuggestions"]}
+                  checked={settings.sidebarSettleSuggestions}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ sidebarSettleSuggestions: Boolean(checked) })
+                  }
+                  aria-label={gt`Suggest threads to settle`}
                 />
               }
             />

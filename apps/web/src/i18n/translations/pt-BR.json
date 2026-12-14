@@ -19079,6 +19079,7 @@
   "388f38e8ab00ab3f": "Manter threads com PR",
   "b30df6c651944a20": "Concluir automaticamente threads mescladas",
   "2782daac7617eb0c": "Concluir automaticamente threads finalizadas",
+  "575317432996ff0d": "Sugerir threads para concluir",
   "0b9bf3c26e587da8": "Retomar após limites de uso",
   "f969738f6417c716": "Adiar até os limites serem redefinidos",
   "d5110e041bd41b25": "Opções de adiamento",
@@ -19214,6 +19215,8 @@
   "044afcb0ca6a65e0": "Redefinir a conclusão automática no merge para o padrão",
   "1647aefbb656482a": "O modelo de geração de texto lê uma thread quando o trabalho dela para e você já viu o resultado, e a conclui se não houver mais nada a fazer.",
   "fe81a5359246a50a": "Redefinir a conclusão automática de threads finalizadas para o padrão",
+  "2551985765e05610": "O modelo de geração de texto lê uma thread quando o trabalho dela para e você já viu o resultado, e a marca se não houver mais nada a fazer. Nada é concluído até você concordar.",
+  "c7f74e76f95c7faf": "Redefinir as sugestões de conclusão para o padrão",
   "b15891e39aabdcdc": "Threads da barra lateral sem atividade por esse tempo são concluídas automaticamente.",
   "f04a742044ab187f": "Redefinir a conclusão automática para o padrão",
   "35529621835469c0": "Qualquer nova atividade reabre automaticamente uma thread concluída.",
@@ -21221,6 +21224,7 @@
   "94f4f71d712505e4": "claude contexto compactação ocioso cache tokens uso resumo retomar",
   "3792d438dd71b999": "pull request merge mesclado fechado automaticamente barra lateral",
   "425b14af0e4aba80": "pronto finalizado modelo ia inteligente automaticamente barra lateral geração de texto",
+  "b412f98f2bbf8af6": "sugerir sugestão marcar pronto finalizado modelo ia varredura barra lateral geração de texto",
   "6481013eafb34fdb": "pull request inatividade conclusão automática merge fechar barra lateral",
   "f1c5283ef348ebb4": "thread tempo limite atividade barra lateral",
   "06fc34ffaa476b64": "notificação som alerta conclusão resposta aprovação desktop",
@@ -21470,6 +21474,24 @@
   "ed6d7d499e49f776": ", trabalhando",
   "e2d530b6975f1016": "Dispensar aviso de atualização do provedor",
   "3cef7762c22f5fb1": "Dispensar até o status do provedor mudar",
+  "c32588679ff39e16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread parece finalizada"],
+        "other": [["count"], " threads parecem finalizadas"]
+      }
+    ]
+  ],
+  "bdc24968813eff24": "Concluir automaticamente as threads finalizadas?",
+  "86ec81215e097c6a": "Parece finalizada",
+  "68205fec34846b95": "O modelo de geração de texto leu as threads e não encontrou mais nada a fazer. Nada é concluído até você concordar.",
+  "0abe870ba6d8918f": "Concluir todas",
+  "9de9e451a92c8f67": "Parar de sugerir",
+  "9a4db49a2e39af30": "A partir de agora, threads como estas são concluídas sozinhas depois que você vê o resultado. Você pode desativar isso em Configurações.",
+  "3be75567b620ed9b": "Sempre concluir",
+  "3211a8ee83c9cea0": "Não finalizada",
   "0d3c18666db35887": ["Ações do grupo ", ["name"]],
   "e63f39d2dec63ede": "Desafixar grupo",
   "9f574222c0dc9b59": "Fixar grupo",

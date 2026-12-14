@@ -19118,6 +19118,7 @@
   "388f38e8ab00ab3f": "Threads mit PR behalten",
   "b30df6c651944a20": "Gemergte Threads automatisch erledigen",
   "2782daac7617eb0c": "Fertige Threads automatisch erledigen",
+  "575317432996ff0d": "Threads zum Erledigen vorschlagen",
   "0b9bf3c26e587da8": "Nach Nutzungslimits fortsetzen",
   "f969738f6417c716": "Bis zum Zurücksetzen der Limits zurückstellen",
   "d5110e041bd41b25": "Optionen zum Zurückstellen",
@@ -19253,6 +19254,8 @@
   "044afcb0ca6a65e0": "Automatisch erledigen beim Mergen auf Standard zurücksetzen",
   "1647aefbb656482a": "Das Modell für Textgenerierung liest einen Thread, sobald seine Arbeit beendet ist und du das Ergebnis gesehen hast, und erledigt ihn, wenn nichts mehr zu tun ist.",
   "fe81a5359246a50a": "Fertige Threads automatisch erledigen auf Standard zurücksetzen",
+  "2551985765e05610": "Das Modell für Textgenerierung liest einen Thread, sobald seine Arbeit beendet ist und du das Ergebnis gesehen hast, und markiert ihn, wenn nichts mehr zu tun ist. Nichts wird erledigt, bevor du zustimmst.",
+  "c7f74e76f95c7faf": "Vorschläge zum Erledigen auf Standard zurücksetzen",
   "b15891e39aabdcdc": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt.",
   "f04a742044ab187f": "Automatisch erledigen auf Standard zurücksetzen",
   "35529621835469c0": "Jede neue Aktivität hebt den Erledigt-Status eines Threads automatisch auf.",
@@ -21275,6 +21278,7 @@
   "94f4f71d712505e4": "claude kontext komprimierung inaktiv cache tokens nutzung zusammenfassung fortsetzen",
   "3792d438dd71b999": "pull request merge geschlossen automatisch seitenleiste",
   "425b14af0e4aba80": "fertig abgeschlossen modell ki smart automatisch seitenleiste textgenerierung",
+  "b412f98f2bbf8af6": "vorschlagen vorschlag markieren fertig abgeschlossen modell ki scan seitenleiste textgenerierung",
   "6481013eafb34fdb": "pull request inaktivität automatisch erledigen merge schließen seitenleiste",
   "f1c5283ef348ebb4": "thread zeitlimit aktivität seitenleiste",
   "06fc34ffaa476b64": "benachrichtigung ton hinweis abschluss eingabe genehmigung desktop",
@@ -21534,6 +21538,24 @@
   "ed6d7d499e49f776": ", arbeitet",
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
   "3cef7762c22f5fb1": "Ausblenden, bis sich der Anbieterstatus ändert",
+  "c32588679ff39e16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread wirkt abgeschlossen"],
+        "other": [["count"], " Threads wirken abgeschlossen"]
+      }
+    ]
+  ],
+  "bdc24968813eff24": "Fertige Threads automatisch erledigen?",
+  "86ec81215e097c6a": "Wirkt abgeschlossen",
+  "68205fec34846b95": "Das Modell für Textgenerierung hat sie gelesen und nichts mehr zu tun gefunden. Nichts wird erledigt, bevor du zustimmst.",
+  "0abe870ba6d8918f": "Alle erledigen",
+  "9de9e451a92c8f67": "Nicht mehr vorschlagen",
+  "9a4db49a2e39af30": "Ab jetzt werden solche Threads von selbst erledigt, sobald du das Ergebnis gesehen hast. Du kannst das in den Einstellungen ausschalten.",
+  "3be75567b620ed9b": "Immer erledigen",
+  "3211a8ee83c9cea0": "Nicht fertig",
   "0d3c18666db35887": ["Gruppenaktionen für ", ["name"]],
   "e63f39d2dec63ede": "Gruppe loslösen",
   "9f574222c0dc9b59": "Gruppe anheften",
