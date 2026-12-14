@@ -182,6 +182,8 @@ import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
 } from "../../speech/useEnvironmentSpeechInput";
+import { useVoiceAudioRecorder } from "../../speech/useVoiceAudioRecorder";
+import { ComposerAudioRecorderPill } from "./ComposerAudioRecorderPill";
 import {
   ComposerDictationLevel,
   ComposerDictationLevelPill,
@@ -3613,6 +3615,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!inserted && sameDraft) focusComposer();
     });
   };
+  const voiceAudioRecorder = useVoiceAudioRecorder({
+    disabled: dictationDisabled || voiceInputActive,
+    onRecorded: (file) => addComposerAttachmentsAndFocus([file]),
+  });
 
   const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
   const isPathQueryActiveStable = useStableCallback(
@@ -4431,6 +4437,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <ComposerAttachButton
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+      onRecordAudio={
+        voiceAudioRecorder.available &&
+        !dictationDisabled &&
+        !voiceInputActive &&
+        !voiceAudioRecorder.active
+          ? () => void voiceAudioRecorder.start()
+          : undefined
+      }
     />
   ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -4456,6 +4470,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ref={composerFormRef}
       onSubmit={submitComposerStable}
       onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          voiceAudioRecorder.active &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          voiceAudioRecorder.cancel();
+          return;
+        }
         if (
           event.key === "Escape" &&
           composerSendHeld &&
@@ -4965,6 +4989,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
+                    <ComposerAudioRecorderPill recorder={voiceAudioRecorder} />
                     {speechControls}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}

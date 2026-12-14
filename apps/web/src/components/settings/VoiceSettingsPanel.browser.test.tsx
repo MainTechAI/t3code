@@ -575,7 +575,6 @@ it("records from the first connected microphone in the saved order", async () =>
       <VoiceSettingsPanel />
     </SettingsScopeProvider>,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Advanced", exact: true }));
   const list = screen.getByRole("list", { name: "Microphones, preferred first" });
   await expect.poll(saved).toEqual(["Blue Yeti", "System default", "AirPods Pro"]);
   const row = (index: number) => list.getByRole("listitem").nth(index);
