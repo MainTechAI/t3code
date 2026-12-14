@@ -785,6 +785,39 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "ignores resources/server-compile-cache entries when counting Windows payload files",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+          const compileCacheDir = path.join(
+            fixture.packagedAppDir,
+            "resources",
+            "server-compile-cache",
+          );
+          yield* fs.makeDirectory(compileCacheDir, { recursive: true });
+          for (let index = 0; index < 90; index += 1) {
+            yield* fs.writeFileString(
+              path.join(compileCacheDir, `cache-${String(index)}`),
+              "bytecode",
+            );
+          }
+
+          const result = yield* validateWindowsPackagedPayload({
+            stageDistDir: fixture.stageDistDir,
+            appExecutableName: fixture.appExecutableName,
+            targetArch: "x64",
+            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          });
+
+          assert.isBelow(result.fileCount, WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT);
+        }),
+      ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>
     Effect.scoped(
       Effect.gen(function* () {
