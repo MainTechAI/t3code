@@ -136,7 +136,7 @@ export const SidebarSettleSuggestions = memo(function SidebarSettleSuggestions()
                   until you agree.
                 </T>
               </p>
-              <ul className="mt-2 flex max-h-64 flex-col gap-2 overflow-y-auto">
+              <ul className="mt-2 flex max-h-64 flex-col gap-2 overflow-y-auto pe-1">
                 {suggestions.map((entry) => (
                   <SuggestionRow key={`${entry.environmentId}:${entry.threadId}`} entry={entry} />
                 ))}
