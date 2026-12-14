@@ -23194,5 +23194,18 @@
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "c38ec1ad5100c82e": "Manual update required",
   "bfd4ecb7c3b3287e": "Open downloads",
-  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."]
+  "f463760dbdf1e4fa": ["Update T3 Code to ", ["version"], " manually on this machine."],
+  "329e396c15bb37a5": "Auto-approve (default)",
+  "0513507264b264c3": "Require approval",
+  "c62d9fa3dfb70b76": "Non-conflicting read and write file promises are approved immediately; conflicting writes and out-of-scope file touches are blocked.",
+  "7ec8cbce70e2c02e": "Agents must promise their read and write files and wait for approval before touching files.",
+  "6e6a5d85a84a7352": "Do not enforce file scope promises across parallel threads.",
+  "1a0ea182a25576b5": "Parallel thread awareness",
+  "2ca73eeb3daf4466": "Thread file scope promises",
+  "c4e4570ee4b1c842": "Inject a short summary of other active parallel threads and their promised file scopes when a thread starts.",
+  "ee87292c9997cb60": "Reset parallel thread awareness to default",
+  "845d68c08caa3eee": "The selected targets use different file scope promise modes.",
+  "71b9f8a6cf0739a7": "Reset thread file scope promises to default",
+  "cc54c1abf6283a24": "parallel threads surroundings context sibling active agents coordination",
+  "14a64c1422eaf2d9": "file scope promise borrow lock rust read write conflict parallel threads"
 }

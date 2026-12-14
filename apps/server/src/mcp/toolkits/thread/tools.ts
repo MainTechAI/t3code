@@ -275,6 +275,62 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ThreadScopeConflictSchema = Schema.Struct({
+  kind: Schema.Literals(["write-write", "write-read", "read-write"]),
+  requestedPath: Schema.String,
+  conflictingPath: Schema.String,
+  holderThreadId: ThreadId,
+  holderTitle: Schema.String,
+  holderSummary: Schema.String,
+  sameCheckout: Schema.Boolean,
+});
+
+const ThreadScopeSummarySchema = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  summary: Schema.String,
+  branch: Schema.NullOr(Schema.String),
+  writePaths: Schema.Array(Schema.String),
+  readPaths: Schema.Array(Schema.String),
+  status: Schema.Literals(["approved", "pending"]),
+});
+
+const ParallelSiblingSchema = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  running: Schema.Boolean,
+  sameCheckout: Schema.Boolean,
+  branch: Schema.NullOr(Schema.String),
+  summary: Schema.String,
+  writePaths: Schema.Array(Schema.String),
+  readPaths: Schema.Array(Schema.String),
+  scopeStatus: Schema.Literals(["approved", "pending", "undeclared"]),
+});
+
+const ThreadScopeTool = Tool.make("t3_thread_scope", {
+  ...commandTool,
+  description:
+    "Declare or inspect Rust-style file scope promises for parallel thread coordination. `declare`: promise `writePaths` (exclusive &mut) and `readPaths` (shared &) plus a short `summary`; auto-approved by default unless conflicting with a sibling thread on the same checkout. `inspect`: list your scope and active sibling threads. `release`: release your file promises early.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["declare", "inspect", "release"]),
+    summary: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+    writePaths: Schema.optional(Schema.Array(Schema.String)),
+    readPaths: Schema.optional(Schema.Array(Schema.String)),
+    replace: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["approved", "pending", "conflict", "disabled", "released", "ok"]),
+    scope: Schema.NullOr(ThreadScopeSummarySchema),
+    conflicts: Schema.Array(ThreadScopeConflictSchema),
+    advisoryOverlaps: Schema.Array(ThreadScopeConflictSchema),
+    activeSiblings: Schema.Array(ParallelSiblingSchema),
+  }),
+})
+  .annotate(Tool.Title, "Coordinate thread file scope")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -285,4 +341,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  ThreadScopeTool,
 );

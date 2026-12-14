@@ -138,6 +138,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.subscribeSettleSuggestions`; older servers reject the subscription. */
   threadSettleSuggestions: Schema.optionalKey(Schema.Boolean),
+  /** Supports parallel thread awareness injection and Rust-style file scope promises. */
+  parallelThreadAwareness: Schema.optionalKey(Schema.Boolean),
   threadRestartContinuation: Schema.optionalKey(Schema.Boolean),
   projectSettingsOverrides: Schema.optionalKey(Schema.Boolean),
   /** Hide the switch when absent; older servers silently drop per-project provider patches. */

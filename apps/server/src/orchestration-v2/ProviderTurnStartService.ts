@@ -1,4 +1,5 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -97,6 +98,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as ThreadFileScopeService from "./ThreadFileScopeService.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -480,6 +482,9 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const threadFileScopeOption = yield* Effect.serviceOption(
+      ThreadFileScopeService.ThreadFileScopeService,
+    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1808,6 +1813,43 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
+      let parallelThreadContext = "";
+      if (Option.isSome(threadFileScopeOption) && !slashCommand) {
+        const scopeService = threadFileScopeOption.value;
+        const allSettings = yield* serverSettings.getSettings.pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        const resolvedSettings =
+          allSettings === null
+            ? null
+            : resolveProjectSettings(allSettings, projection.thread.projectId).settings;
+        const awarenessEnabled = resolvedSettings?.parallelThreadAwareness ?? true;
+        const scopeMode = resolvedSettings?.threadFileScopeMode ?? "auto-approve";
+        const workspacePath = projection.thread.worktreePath ?? resolvedRuntimePolicy.cwd ?? "";
+        yield* scopeService.registerActiveRun({
+          threadId: projection.thread.id,
+          projectId: projection.thread.projectId,
+          title: projection.thread.title,
+          workspacePath,
+          branch: projection.thread.branch ?? null,
+          promptText: userText,
+        });
+        if (awarenessEnabled) {
+          const siblings = yield* scopeService.listSiblings({
+            projectId: projection.thread.projectId,
+            excludeThreadId: projection.thread.id,
+            workspacePath,
+          });
+          // On a thread's first turn (or whenever sibling threads are actively working), inject the
+          // surroundings summary and file-scope promise instructions.
+          if (run.ordinal === 1 || siblings.length > 0) {
+            parallelThreadContext = ThreadFileScopeService.buildParallelThreadContext({
+              siblings,
+              scopeMode,
+            });
+          }
+        }
+      }
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -2742,6 +2784,7 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length > 0 ||
         sideChatHandoff !== undefined ||
         restartNote !== "" ||
+        parallelThreadContext !== "" ||
         noteContinuation;
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
@@ -3025,7 +3068,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [delivery.context, sideChatContext, restartNote, parallelThreadContext]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

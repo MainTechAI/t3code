@@ -23603,5 +23603,18 @@
     "Sur cette machine, mettez T3 Code à jour manuellement vers la version ",
     ["version"],
     "."
-  ]
+  ],
+  "329e396c15bb37a5": "Approuver automatiquement (par défaut)",
+  "0513507264b264c3": "Demander une approbation",
+  "c62d9fa3dfb70b76": "Les promesses de lecture et d'écriture sans conflit sont approuvées immédiatement ; les écritures concurrentes et les accès hors périmètre sont bloqués.",
+  "7ec8cbce70e2c02e": "Les agents doivent déclarer leurs fichiers en lecture et écriture et attendre une approbation avant d'y accéder.",
+  "6e6a5d85a84a7352": "Ne pas appliquer les promesses de périmètre de fichiers entre les fils parallèles.",
+  "1a0ea182a25576b5": "Conscience des fils parallèles",
+  "2ca73eeb3daf4466": "Promesses de périmètre de fichiers",
+  "c4e4570ee4b1c842": "Injecter un bref résumé des autres fils parallèles actifs et de leurs périmètres de fichiers promis au démarrage d'un fil.",
+  "ee87292c9997cb60": "Réinitialiser la conscience des fils parallèles par défaut",
+  "845d68c08caa3eee": "Les cibles sélectionnées utilisent différents modes de promesses de périmètre de fichiers.",
+  "71b9f8a6cf0739a7": "Réinitialiser les promesses de périmètre de fichiers par défaut",
+  "cc54c1abf6283a24": "fils paralleles environnement contexte actifs agents coordination",
+  "14a64c1422eaf2d9": "perimetre fichiers promesse verrou rust lecture ecriture conflit fils paralleles"
 }

@@ -23498,5 +23498,18 @@
     "Actualiza T3 Code a la versión ",
     ["version"],
     " manualmente en este equipo."
-  ]
+  ],
+  "329e396c15bb37a5": "Aprobar automáticamente (predeterminado)",
+  "0513507264b264c3": "Requerir aprobación",
+  "c62d9fa3dfb70b76": "Las promesas de lectura y escritura sin conflictos se aprueban de inmediato; las escrituras en conflicto y los accesos fuera del alcance declarado se bloquean.",
+  "7ec8cbce70e2c02e": "Los agentes deben declarar sus archivos de lectura y escritura y esperar aprobación antes de tocar archivos.",
+  "6e6a5d85a84a7352": "No exigir promesas de alcance de archivos entre hilos paralelos.",
+  "1a0ea182a25576b5": "Conciencia de hilos paralelos",
+  "2ca73eeb3daf4466": "Promesas de alcance de archivos de hilos",
+  "c4e4570ee4b1c842": "Inyectar un breve resumen de otros hilos paralelos activos y sus alcances de archivos prometidos al iniciar un hilo.",
+  "ee87292c9997cb60": "Restablecer la conciencia de hilos paralelos al valor predeterminado",
+  "845d68c08caa3eee": "Los destinos seleccionados usan distintos modos de promesas de alcance de archivos.",
+  "71b9f8a6cf0739a7": "Restablecer las promesas de alcance de archivos de hilos al valor predeterminado",
+  "cc54c1abf6283a24": "hilos paralelos entorno contexto hermanos agentes activos coordinacion",
+  "14a64c1422eaf2d9": "alcance archivos promesa bloqueo rust lectura escritura conflicto hilos paralelos"
 }

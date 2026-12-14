@@ -23569,5 +23569,18 @@
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "bfd4ecb7c3b3287e": "Downloads öffnen",
-  "f463760dbdf1e4fa": ["Aktualisiere T3 Code auf diesem Computer manuell auf ", ["version"], "."]
+  "f463760dbdf1e4fa": ["Aktualisiere T3 Code auf diesem Computer manuell auf ", ["version"], "."],
+  "329e396c15bb37a5": "Automatisch genehmigen (Standard)",
+  "0513507264b264c3": "Genehmigung erforderlich",
+  "c62d9fa3dfb70b76": "Konfliktfreie Lese- und Schreibzusagen für Dateien werden sofort genehmigt; konkurrierende Schreibvorgänge und Zugriffe außerhalb des zugesagten Bereichs werden blockiert.",
+  "7ec8cbce70e2c02e": "Agenten müssen ihre Lese- und Schreibdateien zusagen und vor dem Dateizugriff auf eine Genehmigung warten.",
+  "6e6a5d85a84a7352": "Dateibereichszusagen zwischen parallelen Threads nicht erzwingen.",
+  "1a0ea182a25576b5": "Bewusstsein für parallele Threads",
+  "2ca73eeb3daf4466": "Dateibereichszusagen für Threads",
+  "c4e4570ee4b1c842": "Beim Start eines Threads eine kurze Zusammenfassung anderer aktiver paralleler Threads und ihrer zugesagten Dateibereiche einfügen.",
+  "ee87292c9997cb60": "Bewusstsein für parallele Threads auf Standard zurücksetzen",
+  "845d68c08caa3eee": "Die ausgewählten Ziele verwenden unterschiedliche Modi für Dateibereichszusagen.",
+  "71b9f8a6cf0739a7": "Dateibereichszusagen für Threads auf Standard zurücksetzen",
+  "cc54c1abf6283a24": "parallele threads umgebung kontext geschwister aktive agenten koordination",
+  "14a64c1422eaf2d9": "dateibereich zusage borrow sperre rust lesen schreiben konflikt parallele threads"
 }

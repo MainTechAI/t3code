@@ -23332,5 +23332,18 @@
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "bfd4ecb7c3b3287e": "Öppna nedladdningssidan",
-  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."]
+  "f463760dbdf1e4fa": ["Uppdatera T3 Code till ", ["version"], " manuellt på den här datorn."],
+  "329e396c15bb37a5": "Godkänn automatiskt (standard)",
+  "0513507264b264c3": "Kräv godkännande",
+  "c62d9fa3dfb70b76": "Konfliktfria löften om läsning och skrivning av filer godkänns omedelbart; motstridiga skrivningar och filåtkomst utanför det utlovade omfånget blockeras.",
+  "7ec8cbce70e2c02e": "Agenter måste ange vilka filer de ska läsa och skriva och invänta godkännande innan de rör filer.",
+  "6e6a5d85a84a7352": "Tvinga inte fram filomfångslöften mellan parallella trådar.",
+  "1a0ea182a25576b5": "Medvetenhet om parallella trådar",
+  "2ca73eeb3daf4466": "Filomfångslöften för trådar",
+  "c4e4570ee4b1c842": "Infoga en kort sammanfattning av andra aktiva parallella trådar och deras utlovade filomfång när en tråd startar.",
+  "ee87292c9997cb60": "Återställ medvetenhet om parallella trådar till standard",
+  "845d68c08caa3eee": "De valda målen använder olika lägen för filomfångslöften.",
+  "71b9f8a6cf0739a7": "Återställ filomfångslöften för trådar till standard",
+  "cc54c1abf6283a24": "parallella tradar omgivning kontext aktiva agenter koordinering",
+  "14a64c1422eaf2d9": "filomfang lofte las rust lasning skrivning konflikt parallella tradar"
 }
