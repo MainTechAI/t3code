@@ -2334,6 +2334,7 @@ export function threadShellFromProjection(
       latestUserAuthoredMessageAt,
       latestRun?.status === "rolled_back" ? latestRun.completedAt : null,
     ),
+    quietRunId: backgroundRun === latestRun ? null : backgroundRun?.id,
   });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun: backgroundRun,
@@ -12035,8 +12036,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
         const providerThreads = providerThreadsByThreadId.get(thread.id) ?? [];
         const pendingTurnItems = pendingTurnItemsByThreadId.get(thread.id) ?? [];
+        const quietRun = quietRunForBackground(row);
         const latestRunForBackground =
-          quietRunForBackground(row) ??
+          quietRun ??
           (latestRunId === null || latestRunStatus === "idle"
             ? null
             : { id: latestRunId, ordinal: 0, status: latestRunStatus });
@@ -12052,6 +12054,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestUserAuthoredMessageAt,
               latestRunStatus === "rolled_back" ? latestRunCompletedAt : null,
             ),
+            quietRunId: quietRun?.id,
           }),
         ];
         const runningSubagentCount = deriveRunningSubagentCount({

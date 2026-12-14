@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
+import { backgroundTaskHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
@@ -186,6 +187,7 @@ type TrackedInboxThread = WorkingThreadInput &
       | "snoozedAt"
       | "snoozedUntil"
       | "pendingGuestMessageCount"
+      | "pendingBackgroundTasks"
     >
   >;
 
@@ -221,6 +223,7 @@ export function createInboxReturnTracker() {
       endedAt: number | null;
       orderedAt: string | null;
       workingRequestedAt: number | null;
+      quietHold: boolean;
     }
   >();
   const returns = new Map<string, number>();
@@ -324,10 +327,20 @@ export function createInboxReturnTracker() {
           endedAt !== previous?.endedAt ? endedAt : (previous.pending?.completedAt ?? null);
         // A run that said nothing leaves the shell on an earlier run, so the thread did not return.
         const requestedAt = toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined);
+        // The server marks waits a hidden quiet run owns, for a client that never saw that run.
+        const tasks = thread.pendingBackgroundTasks;
+        const quietHold = actual
+          ? !thread.remoteWorking &&
+            thread.runtime?.status === "idle" &&
+            tasks !== undefined &&
+            tasks.some(backgroundTaskHoldsCompletion) &&
+            tasks.every((task) => task.quietRun === true || !backgroundTaskHoldsCompletion(task))
+          : previous?.quietHold === true;
         const fellBack =
           !actual &&
-          previous?.workingRequestedAt != null &&
-          (requestedAt ?? 0) < previous.workingRequestedAt;
+          (quietHold ||
+            (previous?.workingRequestedAt != null &&
+              (requestedAt ?? 0) < previous.workingRequestedAt));
         // Keep the newest run seen while working: a quiet run makes the shell show an older one.
         const priorRequestedAt = previous?.workingRequestedAt ?? null;
         const newestRequestedAt =
@@ -354,6 +367,7 @@ export function createInboxReturnTracker() {
           endedAt,
           orderedAt,
           workingRequestedAt: working ? newestRequestedAt : null,
+          quietHold: working && quietHold,
         });
       }
       for (const key of states.keys()) {

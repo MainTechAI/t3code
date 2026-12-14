@@ -99,12 +99,14 @@ export function hasPendingBackgroundSubagent(
   );
 }
 
+export const backgroundTaskHoldsCompletion = (
+  task: Pick<PendingBackgroundWorkTask, "kind" | "awaited">,
+) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind);
+
 export function backgroundWorkHoldsCompletion(
   tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "kind" | "awaited">>,
 ): boolean {
-  return tasks.some(
-    (task) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind),
-  );
+  return tasks.some(backgroundTaskHoldsCompletion);
 }
 
 /** The agent waits on work only a person can finish, such as a sign-in link, so the thread asks for input. */
@@ -296,6 +298,8 @@ export function derivePendingBackgroundWork(input: {
    * later scheduled run can open a fresh session while the earlier one waits on a sign-in.
    */
   readonly otherProviderMarksSince?: number | null;
+  /** The quiet run shell readers follow instead of the shown run, when it is newer. Its work gets `quietRun`. */
+  readonly quietRunId?: string | null | undefined;
 }): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
@@ -315,6 +319,8 @@ export function derivePendingBackgroundWork(input: {
   }
 
   const byTaskId = new Map<string, PendingBackgroundWorkTask>();
+  const quietMark = (runId: string | null | undefined) =>
+    input.quietRunId != null && runId === input.quietRunId ? { quietRun: true as const } : {};
 
   const allProviders =
     input.activeProviderThreadId === undefined || input.activeProviderThreadId === null;
@@ -350,6 +356,7 @@ export function derivePendingBackgroundWork(input: {
           ? { providerInstanceId: providerThread.providerInstanceId }
           : {}),
         ...(description === undefined || description.length === 0 ? {} : { description }),
+        ...quietMark(task.runId),
       });
     }
   }
@@ -360,7 +367,7 @@ export function derivePendingBackgroundWork(input: {
       continue;
     }
 
-    byTaskId.set(taskId, pendingTaskFromTurnItem(taskId, item));
+    byTaskId.set(taskId, { ...pendingTaskFromTurnItem(taskId, item), ...quietMark(item.runId) });
   }
 
   for (const task of pullRequestWatchTasks(input.pullRequests)) byTaskId.set(task.taskId, task);

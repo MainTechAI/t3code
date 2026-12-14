@@ -1296,6 +1296,11 @@ const PendingBackgroundTaskFields = {
   /** The run that was executing when the work first appeared, stamped by the projection. */
   runId: Schema.optional(RunId),
   /**
+   * Started by a quiet run newer than the run the shell shows, set only in derived shell work.
+   * Its end does not count as a return: the thread said nothing new.
+   */
+  quietRun: Schema.optional(Schema.Literal(true)),
+  /**
    * The agent declared it resumes when this work ends, so the thread holds like it does for a
    * subagent. Only the agent knows whether a command is a wait or a dev server it left running.
    */
