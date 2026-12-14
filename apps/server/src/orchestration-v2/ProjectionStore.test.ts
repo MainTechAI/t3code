@@ -25,6 +25,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RuntimeRequestId,
+  ScheduledTaskId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -16178,37 +16179,65 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const sql = yield* SqlClient.SqlClient;
         const threadId = ThreadId.make("thread:fresh-provider-reads");
         const activePtId = ProviderThreadId.make("pt:fresh:active");
-        const runId = RunId.make("run:fresh-provider-reads:1");
+        const runIdOf = (ordinal: number) => RunId.make(`run:fresh-provider-reads:${ordinal}`);
         const activeGoal = { objective: "Keep checks fast", status: "active" as const };
         let seq = 0;
 
         yield* store.apply(recordsThreadCreated(threadId));
-        yield* store.apply({
-          id: EventId.make(`event:fresh:${++seq}`),
-          type: "run.created",
-          threadId,
-          runId,
-          driver,
-          providerInstanceId,
-          occurredAt: recordsAt(10),
-          payload: {
-            id: runId,
+        // Run 1 is shown. Runs 2 and 3 are scheduled checks that ended quietly.
+        for (const ordinal of [1, 2, 3]) {
+          const runId = runIdOf(ordinal);
+          const userMessageId = MessageId.make(`message:fresh:${ordinal}`);
+          if (ordinal > 1) {
+            yield* store.apply({
+              id: EventId.make(`event:fresh:${++seq}`),
+              type: "message.updated",
+              threadId,
+              occurredAt: recordsAt(10),
+              payload: {
+                createdBy: "user",
+                creationSource: "server",
+                scheduledTaskId: ScheduledTaskId.make("task:fresh-provider-reads"),
+                id: userMessageId,
+                threadId,
+                runId,
+                nodeId: null,
+                role: "user",
+                text: "Check the service.",
+                attachments: [],
+                streaming: false,
+                createdAt: recordsAt(10),
+                updatedAt: recordsAt(10),
+              },
+            });
+          }
+          yield* store.apply({
+            id: EventId.make(`event:fresh:${++seq}`),
+            type: "run.created",
             threadId,
-            ordinal: 1,
+            runId,
+            driver,
             providerInstanceId,
-            modelSelection,
-            providerThreadId: activePtId,
-            userMessageId: MessageId.make("message:fresh:1"),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: "completed",
-            requestedAt: recordsAt(10),
-            startedAt: recordsAt(10),
-            completedAt: recordsAt(10),
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
+            occurredAt: recordsAt(10),
+            payload: {
+              id: runId,
+              threadId,
+              ordinal,
+              providerInstanceId,
+              modelSelection,
+              providerThreadId: activePtId,
+              userMessageId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: recordsAt(10),
+              startedAt: recordsAt(10),
+              completedAt: recordsAt(10),
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          });
+        }
 
         const applyProviderThread = (
           id: string,
@@ -16220,6 +16249,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             readonly pendingBackgroundTasks?: ReadonlyArray<{
               readonly kind: "background_task";
               readonly taskId: string;
+              readonly runId: RunId;
               readonly needsUserAction: true;
               readonly needsUserActionAt: string;
             }>;
@@ -16258,6 +16288,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             {
               kind: "background_task",
               taskId: "retained-sign-in",
+              // The earlier quiet check owns the wait, not the newest one.
+              runId: runIdOf(2),
               needsUserAction: true,
               needsUserActionAt: DateTime.formatIso(recordsAt(12)),
             },
@@ -16289,9 +16321,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ["opencode", "codex", "replay", "claude"].map((id) => ProviderInstanceId.make(id)),
         );
         assert.deepEqual(shell?.goal, activeGoal);
+        assert.equal(shell?.latestRunId, runIdOf(1));
         assert.deepEqual(
-          shell?.pendingBackgroundTasks?.map((task) => task.taskId),
-          ["retained-sign-in"],
+          shell?.pendingBackgroundTasks?.map((task) => [task.taskId, task.quietRun]),
+          [["retained-sign-in", true]],
         );
 
         const providerQueries = shellTrace.statements.filter((query) =>
@@ -16336,8 +16369,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .getAgentAwarenessSnapshot(threadId)
           .pipe(Effect.withTracer(awarenessTrace.tracer));
         assert.deepEqual(
-          awareness.threads[0]?.pendingBackgroundTasks?.map((task) => task.taskId),
-          ["retained-sign-in"],
+          awareness.threads[0]?.pendingBackgroundTasks?.map((task) => [task.taskId, task.quietRun]),
+          [["retained-sign-in", true]],
         );
         assert.isFalse(
           awarenessTrace.statements.some((query) =>

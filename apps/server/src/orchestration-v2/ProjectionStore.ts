@@ -1658,6 +1658,9 @@ const shellIndexLineage = (row: {
 });
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeRunOwnerList = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.String)]))),
+);
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -2340,7 +2343,12 @@ export function threadShellFromProjection(
       latestUserAuthoredMessageAt,
       latestRun?.status === "rolled_back" ? latestRun.completedAt : null,
     ),
-    quietRunId: backgroundRun === latestRun ? null : backgroundRun?.id,
+    // An earlier quiet run can still own a wait after a later one ends.
+    quietRunIds: new Set(
+      silentRuns
+        .filter((run) => latestRun == null || run.ordinal > latestRun.ordinal)
+        .map((run) => run.id),
+    ),
   });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun: backgroundRun,
@@ -11700,6 +11708,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { providerThreadsByThreadId, pendingTurnItemsByThreadId };
     });
 
+    // A shell row names only its newest quiet run, but an earlier one can still own pending work.
+    // Only the owners of that work are looked up, by id, so quiet history is never read.
+    const hiddenQuietRunIds = Effect.fn("ProjectionStore.hiddenQuietRunIds")(function* (
+      threadRows: ReadonlyArray<ShellThreadRow>,
+      background: Effect.Success<ReturnType<typeof pendingBackgroundDataByThreadId>>,
+    ) {
+      const quietRunIds = new Set<string>();
+      const owners: Array<readonly [runId: string, shownRunId: string | null]> = [];
+      for (const row of threadRows) {
+        const quietRun = quietRunForBackground(row);
+        if (quietRun === null) continue;
+        quietRunIds.add(quietRun.id);
+        const threadId = ThreadId.make(row.thread_id);
+        const ownerRunIds = new Set<string | null | undefined>([
+          ...(background.providerThreadsByThreadId.get(threadId) ?? []).flatMap((providerThread) =>
+            (providerThread.pendingBackgroundTasks ?? []).map((task) => task.runId),
+          ),
+          ...(background.pendingTurnItemsByThreadId.get(threadId) ?? []).map((item) => item.runId),
+        ]);
+        for (const runId of ownerRunIds) {
+          if (runId != null && runId !== quietRun.id && runId !== row.latest_run_id) {
+            owners.push([runId, row.latest_run_id]);
+          }
+        }
+      }
+      if (owners.length === 0) return quietRunIds;
+      const rows = yield* sql<{ readonly run_id: string }>`
+        SELECT owner.run_id
+        FROM json_each(${encodeRunOwnerList(owners)}) pending
+        CROSS JOIN orchestration_v2_projection_runs owner
+          ON owner.run_id = json_extract(pending.value, '$[0]')
+        LEFT JOIN orchestration_v2_projection_runs shown
+          ON shown.run_id = json_extract(pending.value, '$[1]')
+        WHERE owner.ordinal > coalesce(shown.ordinal, 0)
+          AND ${isSilentShellRun("owner")}
+      `;
+      for (const row of rows) quietRunIds.add(row.run_id);
+      return quietRunIds;
+    });
+
     const getSettlementCandidates: ProjectionStoreV2Shape["getSettlementCandidates"] = (threadId) =>
       sql
         .withTransaction(
@@ -12082,6 +12130,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ThreadId,
           ReadonlyArray<ShellPendingTurnItem>
         >;
+        readonly quietRunIds: ReadonlySet<string>;
       }) {
         const { row, itemCount, providerThreadsByThreadId, pendingTurnItemsByThreadId } = input;
         const thread = yield* decodeThreadPayload(row.payload_json);
@@ -12162,7 +12211,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestUserAuthoredMessageAt,
               latestRunStatus === "rolled_back" ? latestRunCompletedAt : null,
             ),
-            quietRunId: quietRun?.id,
+            quietRunIds: input.quietRunIds,
           }),
         ];
         const runningSubagentCount = deriveRunningSubagentCount({
@@ -12273,6 +12322,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
       );
       const background = yield* pendingBackgroundDataByThreadId(rows);
+      const quietRunIds = yield* hiddenQuietRunIds(rows.threadRows, background);
       const providerInstanceHistoryByThreadId = providerInstanceHistoryByThreadIdFromRows(
         rows.providerInstanceHistoryRows,
       );
@@ -12283,6 +12333,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           itemCount: itemCounts.get(row.thread_id) ?? 0,
           providerInstanceHistoryByThreadId,
           ...background,
+          quietRunIds,
         });
         let visibleItemCount = state.itemCount;
         if (row.inherits_history === 1) {
@@ -12549,15 +12600,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             return { threadRows, providerThreadRows, pendingTurnItemRows };
           }),
         );
-        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-          yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+        const background = yield* pendingBackgroundDataByThreadId({
+          providerThreadRows,
+          pendingTurnItemRows,
+        });
+        const quietRunIds = yield* hiddenQuietRunIds(threadRows, background);
         const threads = yield* Effect.forEach(threadRows, (row) =>
           shellThreadStateFromRow({
             row,
             // Awareness never consumes timeline counts or inherited fork history.
             itemCount: 0,
-            providerThreadsByThreadId,
-            pendingTurnItemsByThreadId,
+            ...background,
+            quietRunIds,
           }).pipe(
             Effect.map((state): AgentAwarenessThread => ({
               id: state.thread.id,

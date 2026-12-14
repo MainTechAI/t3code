@@ -298,8 +298,8 @@ export function derivePendingBackgroundWork(input: {
    * later scheduled run can open a fresh session while the earlier one waits on a sign-in.
    */
   readonly otherProviderMarksSince?: number | null;
-  /** The quiet run shell readers follow instead of the shown run, when it is newer. Its work gets `quietRun`. */
-  readonly quietRunId?: string | null | undefined;
+  /** The quiet runs newer than the shown run. Shell readers follow the newest; their work gets `quietRun`. */
+  readonly quietRunIds?: ReadonlySet<string> | undefined;
 }): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
@@ -320,7 +320,7 @@ export function derivePendingBackgroundWork(input: {
 
   const byTaskId = new Map<string, PendingBackgroundWorkTask>();
   const quietMark = (runId: string | null | undefined) =>
-    input.quietRunId != null && runId === input.quietRunId ? { quietRun: true as const } : {};
+    runId != null && input.quietRunIds?.has(runId) === true ? { quietRun: true as const } : {};
 
   const allProviders =
     input.activeProviderThreadId === undefined || input.activeProviderThreadId === null;
