@@ -169,8 +169,7 @@ function makeFakeBrowserWindow() {
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
     addWordToSpellCheckerDictionary: webContents.session.addWordToSpellCheckerDictionary,
-    removeWordFromSpellCheckerDictionary:
-      webContents.session.removeWordFromSpellCheckerDictionary,
+    removeWordFromSpellCheckerDictionary: webContents.session.removeWordFromSpellCheckerDictionary,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
