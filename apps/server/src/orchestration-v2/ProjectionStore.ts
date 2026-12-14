@@ -1529,6 +1529,7 @@ type PayloadRow = {
 
 type ShellPendingTurnItemRow = PayloadRow & {
   readonly thread_id: string;
+  readonly run_id: string | null;
   readonly owning_provider_instance_id: string | null;
   readonly owed_delivery: number;
 };
@@ -1659,8 +1660,44 @@ const shellIndexLineage = (row: {
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeRunOwnerList = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.String)]))),
+  Schema.fromJsonString(
+    Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.String), Schema.String])),
+  ),
 );
+
+// Narrow parse keeps quiet-owner lookup inside the read transaction without full schema decoding.
+function parsePendingProviderThreadOwners(payloadJson: string): {
+  readonly appThreadId: string | null;
+  readonly runIds: ReadonlyArray<string>;
+} | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payloadJson);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const appThreadId =
+    "appThreadId" in parsed && typeof parsed.appThreadId === "string" ? parsed.appThreadId : null;
+  const tasks =
+    "pendingBackgroundTasks" in parsed && Array.isArray(parsed.pendingBackgroundTasks)
+      ? parsed.pendingBackgroundTasks
+      : null;
+  if (tasks === null || tasks.length === 0) return { appThreadId, runIds: [] };
+  const runIds: Array<string> = [];
+  for (const task of tasks) {
+    if (
+      typeof task === "object" &&
+      task !== null &&
+      "runId" in task &&
+      typeof task.runId === "string" &&
+      task.runId.length > 0
+    ) {
+      runIds.push(task.runId);
+    }
+  }
+  return { appThreadId, runIds };
+}
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -11576,7 +11613,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       threadIds?: ReadonlyArray<ThreadId>,
       activeRunIds: ReadonlyArray<string> = [],
     ) => sql<ShellPendingTurnItemRow>`
-      SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
+      SELECT i.thread_id, i.run_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
         0 AS owed_delivery
       FROM orchestration_v2_projection_turn_items i
         INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
@@ -11593,7 +11630,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       -- cohort has a delivery reserved. Without an owning instance it holds completion, not
       -- caller access.
       UNION ALL
-      SELECT i.thread_id, json_set(i.payload_json, '$.status', 'waiting') AS payload_json,
+      SELECT i.thread_id, i.run_id, json_set(i.payload_json, '$.status', 'waiting') AS payload_json,
         NULL AS owning_provider_instance_id,
         1 AS owed_delivery
       -- Pinned: without stats the planner walks every turn item of the thread instead.
@@ -11619,7 +11656,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         -- The run lookup supplies thread_id so live items seek active_run_idx instead of
         -- walking every settled item of the run. Its status IN term must match the index exactly.
         UNION ALL
-        SELECT i.thread_id, i.payload_json, NULL AS owning_provider_instance_id,
+        SELECT i.thread_id, i.run_id, i.payload_json, NULL AS owning_provider_instance_id,
           0 AS owed_delivery
         FROM (SELECT DISTINCT value FROM json_each(${encodeIdList(activeRunIds)})) active
         CROSS JOIN orchestration_v2_projection_runs active_run ON active_run.run_id = active.value
@@ -11709,30 +11746,60 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     });
 
     // A shell row names only its newest quiet run, but an earlier one can still own pending work.
-    // Only the owners of that work are looked up, by id, so quiet history is never read.
+    // Only the owners of that work are looked up, by id, inside the read transaction so quiet
+    // history is never scanned and decoding stays SQL-free.
     const hiddenQuietRunIds = Effect.fn("ProjectionStore.hiddenQuietRunIds")(function* (
       threadRows: ReadonlyArray<ShellThreadRow>,
-      background: Effect.Success<ReturnType<typeof pendingBackgroundDataByThreadId>>,
+      providerThreadRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>,
+      pendingTurnItemRows: ReadonlyArray<ShellPendingTurnItemRow>,
     ) {
       const quietRunIds = new Set<string>();
-      const owners: Array<readonly [runId: string, shownRunId: string | null]> = [];
+      const quietThreads = new Map<
+        string,
+        { readonly quietRunId: string; readonly shownRunId: string | null }
+      >();
       for (const row of threadRows) {
         const quietRun = quietRunForBackground(row);
         if (quietRun === null) continue;
         quietRunIds.add(quietRun.id);
-        const threadId = ThreadId.make(row.thread_id);
-        const ownerRunIds = new Set<string | null | undefined>([
-          ...(background.providerThreadsByThreadId.get(threadId) ?? []).flatMap((providerThread) =>
-            (providerThread.pendingBackgroundTasks ?? []).map((task) => task.runId),
-          ),
-          ...(background.pendingTurnItemsByThreadId.get(threadId) ?? []).map((item) => item.runId),
-        ]);
-        for (const runId of ownerRunIds) {
-          if (runId != null && runId !== quietRun.id && runId !== row.latest_run_id) {
-            owners.push([runId, row.latest_run_id]);
-          }
+        quietThreads.set(row.thread_id, {
+          quietRunId: quietRun.id,
+          shownRunId: row.latest_run_id,
+        });
+      }
+      if (quietThreads.size === 0) return quietRunIds;
+
+      const owners: Array<readonly [runId: string, shownRunId: string | null, threadId: string]> =
+        [];
+      const seenOwners = new Set<string>();
+      const addOwner = (threadId: string, runId: string) => {
+        const target = quietThreads.get(threadId);
+        if (target === undefined || runId === target.quietRunId || runId === target.shownRunId) {
+          return;
+        }
+        const key = `${threadId}\0${runId}`;
+        if (seenOwners.has(key)) return;
+        seenOwners.add(key);
+        owners.push([runId, target.shownRunId, threadId]);
+      };
+
+      for (const row of providerThreadRows) {
+        if (row.thread_id.length > 0 && !quietThreads.has(row.thread_id)) continue;
+        const parsed = parsePendingProviderThreadOwners(row.payload_json);
+        if (parsed === null || parsed.runIds.length === 0) continue;
+        const threadId = row.thread_id.length > 0 ? row.thread_id : parsed.appThreadId;
+        if (threadId === null || !quietThreads.has(threadId)) continue;
+        for (const runId of parsed.runIds) {
+          addOwner(threadId, runId);
         }
       }
+
+      for (const row of pendingTurnItemRows) {
+        if (row.run_id !== null) {
+          addOwner(row.thread_id, row.run_id);
+        }
+      }
+
       if (owners.length === 0) return quietRunIds;
       const rows = yield* sql<{ readonly run_id: string }>`
         SELECT owner.run_id
@@ -11741,7 +11808,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ON owner.run_id = json_extract(pending.value, '$[0]')
         LEFT JOIN orchestration_v2_projection_runs shown
           ON shown.run_id = json_extract(pending.value, '$[1]')
-        WHERE owner.ordinal > coalesce(shown.ordinal, 0)
+        WHERE owner.thread_id = json_extract(pending.value, '$[2]')
+          AND owner.ordinal > coalesce(shown.ordinal, 0)
           AND ${isSilentShellRun("owner")}
       `;
       for (const row of rows) quietRunIds.add(row.run_id);
@@ -12299,17 +12367,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
       }
       const forkRows = forkIds.length === 0 ? [] : yield* selectShellForkRows(forkIds);
+      const runRows = forkRows.length === 0 ? [] : yield* selectShellForkRuns(forkRows);
+      const shellItemCountRows = yield* selectShellItemCounts(threadIds);
+      const providerThreadRows = yield* selectShellProviderThreadRows(
+        threadIds,
+        activeProviderThreadIds,
+      );
+      const providerInstanceHistoryRows = yield* selectShellProviderInstanceHistoryRows(threadIds);
+      const pendingTurnItemRows = yield* selectShellPendingTurnItemRows(threadIds, activeRunIds);
+      const quietRunIds = yield* hiddenQuietRunIds(
+        threadRows,
+        providerThreadRows,
+        pendingTurnItemRows,
+      );
       return {
         threadRows,
         forkRows,
-        runRows: forkRows.length === 0 ? [] : yield* selectShellForkRuns(forkRows),
-        shellItemCountRows: yield* selectShellItemCounts(threadIds),
-        providerThreadRows: yield* selectShellProviderThreadRows(
-          threadIds,
-          activeProviderThreadIds,
-        ),
-        providerInstanceHistoryRows: yield* selectShellProviderInstanceHistoryRows(threadIds),
-        pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds, activeRunIds),
+        runRows,
+        shellItemCountRows,
+        providerThreadRows,
+        providerInstanceHistoryRows,
+        pendingTurnItemRows,
+        quietRunIds,
       };
     });
 
@@ -12322,7 +12401,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
       );
       const background = yield* pendingBackgroundDataByThreadId(rows);
-      const quietRunIds = yield* hiddenQuietRunIds(rows.threadRows, background);
       const providerInstanceHistoryByThreadId = providerInstanceHistoryByThreadIdFromRows(
         rows.providerInstanceHistoryRows,
       );
@@ -12333,7 +12411,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           itemCount: itemCounts.get(row.thread_id) ?? 0,
           providerInstanceHistoryByThreadId,
           ...background,
-          quietRunIds,
+          quietRunIds: rows.quietRunIds,
         });
         let visibleItemCount = state.itemCount;
         if (row.inherits_history === 1) {
@@ -12505,7 +12583,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completedAfter?: string;
         },
       ) {
-        const { threadRows, providerThreadRows, pendingTurnItemRows } = yield* sql.withTransaction(
+        const awareness = yield* sql.withTransaction(
           Effect.gen(function* () {
             let threadRows: ReadonlyArray<ShellThreadRow>;
             if (threadId === undefined && options?.completedAfter !== undefined) {
@@ -12560,7 +12638,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   )
               `;
               if (candidates.length === 0) {
-                return { threadRows: [], providerThreadRows: [], pendingTurnItemRows: [] };
+                return {
+                  threadRows: [],
+                  providerThreadRows: [],
+                  pendingTurnItemRows: [],
+                  quietRunIds: new Set<string>(),
+                };
               }
               const candidateIds = candidates.map((row) => ThreadId.make(row.thread_id));
               const childIds = new Set(
@@ -12597,14 +12680,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         : [],
                     ),
                   );
-            return { threadRows, providerThreadRows, pendingTurnItemRows };
+            const quietRunIds =
+              ids.length === 0
+                ? new Set<string>()
+                : yield* hiddenQuietRunIds(threadRows, providerThreadRows, pendingTurnItemRows);
+            return { threadRows, providerThreadRows, pendingTurnItemRows, quietRunIds };
           }),
         );
+        const { threadRows, providerThreadRows, pendingTurnItemRows, quietRunIds } = awareness;
         const background = yield* pendingBackgroundDataByThreadId({
           providerThreadRows,
           pendingTurnItemRows,
         });
-        const quietRunIds = yield* hiddenQuietRunIds(threadRows, background);
         const threads = yield* Effect.forEach(threadRows, (row) =>
           shellThreadStateFromRow({
             row,

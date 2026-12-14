@@ -16377,6 +16377,35 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             query.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
           ),
         );
+
+        const decodeSnapshot = yield* sql.withTransaction(store.readShellSnapshot());
+        yield* store.apply({
+          id: EventId.make(`event:fresh:${++seq}`),
+          type: "run.output-submitted",
+          threadId,
+          runId: runIdOf(2),
+          occurredAt: recordsAt(15),
+          payload: {
+            runId: runIdOf(2),
+            output: { value: { ok: false }, submittedAt: DateTime.formatIso(recordsAt(15)) },
+          },
+        });
+        const decodeTrace = traceSqlStatements();
+        const captured = (yield* decodeSnapshot.pipe(
+          Effect.withTracer(decodeTrace.tracer),
+        )).threads.find((entry) => entry.id === threadId);
+        assert.deepEqual(decodeTrace.statements, []);
+        assert.equal(captured?.latestRunId, runIdOf(1));
+        assert.deepEqual(
+          captured?.pendingBackgroundTasks?.map((task) => [task.taskId, task.quietRun]),
+          [["retained-sign-in", true]],
+        );
+        const fresh = yield* store.getThreadShell(threadId);
+        assert.equal(fresh?.latestRunId, runIdOf(2));
+        assert.deepEqual(
+          fresh?.pendingBackgroundTasks?.map((task) => [task.taskId, task.quietRun]),
+          [["retained-sign-in", undefined]],
+        );
       }),
   );
 });
