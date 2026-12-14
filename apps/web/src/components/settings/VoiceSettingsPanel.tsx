@@ -1504,8 +1504,6 @@ export function VoiceSettingsPanel() {
   const model = prepared && modelStatus?.supported ? modelStatus : null;
   const advancedTargetIds = [
     "voice-input",
-    "voice-microphone",
-    "microphone-test",
     "dictation-shortcut-mode",
     "speech-silence-filtering",
     "remove-filler-words",
@@ -1780,6 +1778,40 @@ export function VoiceSettingsPanel() {
           />
         )}
         <SettingsRow
+          {...setting("voice-microphone")}
+          title={gt`Microphone`}
+          description={gt`Voice input and voice notes use the first connected microphone in this list.`}
+          control={
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={gt`Refresh microphones`}
+                  onClick={() => void refreshMicrophones()}
+                >
+                  <RefreshCwIcon />
+                </Button>
+              }
+              label={
+                <>
+                  <T>Refresh microphones</T>
+                </>
+              }
+            />
+          }
+        >
+          <div className="mt-3 pb-2">
+            <MicrophoneOrderList order={order} devices={microphones} />
+          </div>
+        </SettingsRow>
+        <MicrophoneTest
+          key={selectedMicrophone}
+          microphoneId={selectedMicrophone}
+          onMicrophoneAccess={() => void refreshMicrophones()}
+        />
+        <SettingsRow
           {...setting("speech-dictionary")}
           title={gt`Your dictionary`}
           description={gt`Names and terms to spell your way, saved on this device.`}
@@ -1805,41 +1837,7 @@ export function VoiceSettingsPanel() {
           }
         />
         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
-          <AdvancedGroup id="voice-input" title={gt`Microphone`}>
-            <SettingsRow
-              {...setting("voice-microphone")}
-              title={gt`Microphone`}
-              description={gt`Voice input uses the first connected microphone in this list.`}
-              control={
-                <SharedTooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      aria-label={gt`Refresh microphones`}
-                      onClick={() => void refreshMicrophones()}
-                    >
-                      <RefreshCwIcon />
-                    </Button>
-                  }
-                  label={
-                    <>
-                      <T>Refresh microphones</T>
-                    </>
-                  }
-                />
-              }
-            >
-              <div className="mt-3 pb-2">
-                <MicrophoneOrderList order={order} devices={microphones} />
-              </div>
-            </SettingsRow>
-            <MicrophoneTest
-              key={selectedMicrophone}
-              microphoneId={selectedMicrophone}
-              onMicrophoneAccess={() => void refreshMicrophones()}
-            />
+          <AdvancedGroup id="voice-input" title={gt`Dictation shortcut`}>
             <SettingsRow
               {...setting("dictation-shortcut-mode")}
               title={gt`Dictation shortcut`}

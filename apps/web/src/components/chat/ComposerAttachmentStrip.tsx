@@ -13,6 +13,7 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
+  MicIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -772,15 +773,18 @@ export function ComposerAttachInput({
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onRecordAudio,
 }: {
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
   readonly onPickFolder?: (() => void) | undefined;
+  /** Present when raw audio recording from the microphone is available. */
+  readonly onRecordAudio?: (() => void) | undefined;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined) {
+  if (onPickFolder === undefined && onRecordAudio === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -803,6 +807,12 @@ export function ComposerAttachButton({
       </SharedTooltipTrigger>
     );
   }
+  const triggerAriaLabel = onPickFolder ? gt`Attach files or a folder` : gt`Attach files`;
+  const triggerTooltip = onPickFolder ? (
+    <T>Attach files or a folder</T>
+  ) : (
+    <T>Attach files</T>
+  );
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -813,16 +823,12 @@ export function ComposerAttachButton({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={gt`Attach files or a folder`}
+                aria-label={triggerAriaLabel}
               />
             }
           />
         }
-        label={
-          <>
-            <T>Attach files or a folder</T>
-          </>
-        }
+        label={triggerTooltip}
       >
         {icon}
       </SharedTooltipTrigger>
@@ -831,10 +837,18 @@ export function ComposerAttachButton({
           <FileIcon />
           <T context="attach menu item, opens a file picker">Files…</T>
         </MenuItem>
-        <MenuItem onClick={onPickFolder}>
-          <FolderIcon />
-          <T context="attach menu item, opens a folder picker">Folder…</T>
-        </MenuItem>
+        {onPickFolder !== undefined ? (
+          <MenuItem onClick={onPickFolder}>
+            <FolderIcon />
+            <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        ) : null}
+        {onRecordAudio !== undefined ? (
+          <MenuItem onClick={onRecordAudio}>
+            <MicIcon />
+            <T context="attach menu item, records raw microphone audio">Record voice note</T>
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
