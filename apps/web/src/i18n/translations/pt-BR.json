@@ -11151,6 +11151,8 @@
   "d476966d0432c477": ["Renovado ", ["time"]],
   "48ccf4190b671dc7": ["Renova ", ["time"]],
   "80dfbd830cae1af9": "Horário de renovação indisponível; tente novamente manualmente",
+  "15b220e675bb5f2b": "Não foi possível tentar novamente a conversa",
+  "958d7e745401b088": "Tentando novamente...",
   "79a3055f03746fc2": "Limite de uso do ChatGPT atingido",
   "17c5901350cb0438": "Você atingiu o limite do seu workspace para usar o plano do ChatGPT em outros apps.",
   "c91d9833437dbf90": "O horário de renovação já passou. Tente a thread novamente manualmente.",

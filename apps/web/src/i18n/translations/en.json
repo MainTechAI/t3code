@@ -10950,6 +10950,8 @@
   "d476966d0432c477": ["Reset ", ["time"]],
   "48ccf4190b671dc7": ["Resets ", ["time"]],
   "80dfbd830cae1af9": "Reset time unavailable; retry manually",
+  "15b220e675bb5f2b": "Could not retry thread",
+  "958d7e745401b088": "Retrying...",
   "79a3055f03746fc2": "ChatGPT usage limit reached",
   "17c5901350cb0438": "You've reached your workspace's limit for using your ChatGPT plan in other apps.",
   "c91d9833437dbf90": "The reset time has passed. Retry the thread manually.",

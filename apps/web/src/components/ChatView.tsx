@@ -3080,6 +3080,26 @@ export default function ChatView(props: ChatViewProps) {
             });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
           },
+          onRetry: canOperateThread
+            ? async () => {
+                const result = await startThreadTurn({
+                  environmentId,
+                  input: {
+                    threadId: activeThreadShell.id,
+                    message: {
+                      messageId: newMessageId(),
+                      role: "user",
+                      text: "Continue where you left off.",
+                      attachments: [],
+                    },
+                    runtimeMode,
+                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    dispatchMode: "queue",
+                  },
+                });
+                if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+              }
+            : undefined,
         }
       : null,
     messages,
