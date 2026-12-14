@@ -16340,6 +16340,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             query.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
           ),
         );
+        const historySearches: Array<string> = [];
         for (const query of providerQueries) {
           const plan = yield* queryPlan(query);
           assert.isFalse(
@@ -16348,7 +16349,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             ),
             `Unexpected full provider-thread scan: ${plan.join(" | ")}`,
           );
+          historySearches.push(
+            ...plan.filter((detail) =>
+              detail.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
+            ),
+          );
         }
+        // Each step seeks the next instance. A search on the thread alone would reread every
+        // provider thread of the thread once per instance.
+        assert.isTrue(
+          historySearches.length > 0 && historySearches.every((detail) => detail.includes("=?")),
+          historySearches.join(" | "),
+        );
+        assert.isTrue(
+          historySearches.some((detail) => detail.includes("=?") && detail.includes(">?")),
+          historySearches.join(" | "),
+        );
 
         const settlementTrace = traceSqlStatements();
         const settlement = yield* store
