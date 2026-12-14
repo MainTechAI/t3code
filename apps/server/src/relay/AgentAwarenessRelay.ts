@@ -373,15 +373,27 @@ function showsEarlierRun(thread: AgentAwarenessThread, runs: RunMemory): boolean
   );
 }
 
+/**
+ * When the shown run's result became visible. A quiet scheduled check can give its result after
+ * it ends, and that result is new even though the run's end is old.
+ */
+function shownRunEndedAt(thread: AgentAwarenessThread): number | null {
+  if (thread.latestRunCompletedAt == null) return null;
+  const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
+  return thread.latestRunOutputSubmittedAt == null
+    ? completedAt
+    : Math.max(completedAt, DateTime.toEpochMillis(thread.latestRunOutputSubmittedAt));
+}
+
 /** Records what the shell shows. An end the relay never saw, from before it saw the thread, is old. */
 function observeRuns(runs: RunMemory, thread: AgentAwarenessThread): void {
   runs.workingRunId = workingRunIdOf(thread) ?? runs.workingRunId;
-  if (thread.latestRunCompletedAt == null) return;
-  const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
-  const key = `${thread.latestRunId}@${completedAt}`;
+  const endedAt = shownRunEndedAt(thread);
+  if (endedAt === null) return;
+  const key = `${thread.latestRunId}@${endedAt}`;
   if (runs.end?.key === key) return;
   const earlier = showsEarlierRun(thread, runs);
-  const owed = !earlier || completedAt >= runs.firstSeenAt;
+  const owed = !earlier || endedAt >= runs.firstSeenAt;
   runs.end = { key, owed };
   // A fresh end of a run never seen working is that run's own end, not an earlier run shown again.
   if (earlier && owed && thread.latestRunId != null) runs.workingRunId = thread.latestRunId;
@@ -448,19 +460,17 @@ function snoozedCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
 ): boolean {
-  if (state?.phase !== "completed" || thread.latestRunCompletedAt == null) return false;
-  const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
-  if (thread.snoozedAt != null && completedAt < DateTime.toEpochMillis(thread.snoozedAt)) {
+  const endedAt = shownRunEndedAt(thread);
+  if (state?.phase !== "completed" || endedAt === null) return false;
+  if (thread.snoozedAt != null && endedAt < DateTime.toEpochMillis(thread.snoozedAt)) {
     return false;
   }
-  return isSnoozed(thread, completedAt);
+  return isSnoozed(thread, endedAt);
 }
 
 function terminalWorkSinceStart(thread: AgentAwarenessThread, startedAt: number): boolean {
-  return (
-    thread.latestRunCompletedAt != null &&
-    DateTime.toEpochMillis(thread.latestRunCompletedAt) > startedAt
-  );
+  const endedAt = shownRunEndedAt(thread);
+  return endedAt !== null && endedAt > startedAt;
 }
 
 export function resolveAgentAwarenessRelayActiveThreadIds(input: {
@@ -750,14 +760,15 @@ export const make = Effect.gen(function* () {
       snapshot.state.phase !== "failed";
     // A settle after the end dismisses it. A settle from before the end, as when a late report
     // lands on a settled thread, hides it without showing it, so the end stays owed.
+    const endedAt = threadShell === null ? null : shownRunEndedAt(threadShell);
     const markEndHandled = (
       handled = !endHeld &&
         (threadShell?.settledOverride !== "settled" ||
           (threadShell.settledAt != null &&
-            threadShell.latestRunCompletedAt != null &&
-            DateTime.isGreaterThan(threadShell.settledAt, threadShell.latestRunCompletedAt))),
+            endedAt !== null &&
+            DateTime.toEpochMillis(threadShell.settledAt) > endedAt)),
     ) => {
-      if (handled && runs?.end != null && threadShell?.latestRunCompletedAt != null) {
+      if (handled && runs?.end != null && endedAt !== null) {
         runs.end.owed = false;
       }
     };

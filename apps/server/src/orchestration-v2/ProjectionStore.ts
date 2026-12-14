@@ -1553,7 +1553,10 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
-  >;
+  > & {
+    /** When the shown run gave its structured output. Later than its end for a late report. */
+    readonly latestRunOutputSubmittedAt: DateTime.Utc | null;
+  };
 
 type ShellThreadRow = {
   readonly thread_id: string;
@@ -1566,6 +1569,7 @@ type ShellThreadRow = {
   readonly latest_run_requested_at: string | null;
   readonly latest_run_started_at: string | null;
   readonly latest_run_completed_at: string | null;
+  readonly latest_run_output_submitted_at: string | null;
   readonly quiet_run_id: string | null;
   readonly quiet_run_status: string | null;
   readonly latest_run_stop_requested: number;
@@ -11239,6 +11243,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               presented.requested_at AS latest_run_requested_at,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
               presented.completed_at AS latest_run_completed_at,
+              json_extract(presented.payload_json, '$.output.submittedAt')
+                AS latest_run_output_submitted_at,
               quiet.run_id AS quiet_run_id,
               quiet.status AS quiet_run_status,
               EXISTS (
@@ -12723,6 +12729,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               status: state.latestRunStatus,
               activityRunStatus: state.activityRunStatus,
               latestRunCompletedAt: state.latestRunCompletedAt,
+              // A blocking failure can replace the shown run, and the output is not its own.
+              latestRunOutputSubmittedAt:
+                row.latest_run_output_submitted_at !== null &&
+                state.latestRunId === row.latest_run_id
+                  ? DateTime.makeUnsafe(row.latest_run_output_submitted_at)
+                  : null,
               latestRunStopRequested: state.latestRunStopRequested,
               latestRunBackgroundWake: state.latestRunBackgroundWake,
               pendingRuntimeRequest: state.pendingRuntimeRequest,

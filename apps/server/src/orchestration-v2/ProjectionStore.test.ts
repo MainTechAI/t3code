@@ -16422,6 +16422,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           fresh?.pendingBackgroundTasks?.map((task) => [task.taskId, task.quietRun]),
           [["retained-sign-in", undefined]],
         );
+        // The late result shows the quiet check with its old end, so awareness also carries when
+        // the result was given.
+        const reported = (yield* store.getAgentAwarenessSnapshot(threadId)).threads[0];
+        assert.deepEqual(
+          [
+            reported?.latestRunId,
+            reported?.latestRunCompletedAt,
+            reported?.latestRunOutputSubmittedAt,
+          ],
+          [runIdOf(2), recordsAt(10), recordsAt(15)],
+        );
       }),
   );
 });
