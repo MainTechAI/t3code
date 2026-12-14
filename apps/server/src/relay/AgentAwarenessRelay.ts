@@ -337,17 +337,13 @@ interface SubagentAlert {
 const waitingUser = (thread: AgentAwarenessThread | null) =>
   thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
 
-/** A run the relay saw working, and when. */
-interface WorkingRun {
-  readonly runId: string;
-  readonly seenAt: number;
-  /**
-   * The run shown before it ended without reaching the relay, as when a queued run starts inside
-   * a completion's hold or while unlinked. Showing that run again is still news.
-   */
-  readonly earlierUnpublished: boolean;
-  /** The relay has published a state for this run's end, or for the earlier run shown again. */
-  readonly endPublished: boolean;
+/** A thread's runs as the relay saw them. */
+interface RunMemory {
+  readonly firstSeenAt: number;
+  /** The newest run seen working. */
+  workingRunId: string | null;
+  /** The newest run end seen, and whether the phone may still lack it. */
+  end: { readonly key: string; owed: boolean } | null;
 }
 
 const WORKING_RUN_STATUSES: ReadonlySet<AgentAwarenessThread["status"]> = new Set([
@@ -366,17 +362,28 @@ function workingRunIdOf(thread: AgentAwarenessThread): string | null {
 }
 
 /**
- * A quiet scheduled run leaves the shell when it ends, so the thread shows the run before it
- * again with a new time. That run ended before the relay saw a later one working.
+ * A quiet scheduled run leaves the shell when it ends, so the thread shows an earlier run's end
+ * again. A late report can also make an earlier run the latest one.
  */
-function showsEarlierRun(thread: AgentAwarenessThread, working: WorkingRun | undefined): boolean {
+function showsEarlierRun(thread: AgentAwarenessThread, runs: RunMemory): boolean {
   return (
-    working !== undefined &&
-    !working.earlierUnpublished &&
-    thread.latestRunId !== working.runId &&
-    thread.latestRunCompletedAt != null &&
-    DateTime.toEpochMillis(thread.latestRunCompletedAt) <= working.seenAt
+    runs.workingRunId !== null &&
+    thread.latestRunId !== runs.workingRunId &&
+    thread.latestRunCompletedAt != null
   );
+}
+
+/** Records what the shell shows. An end the relay never saw, from before it saw the thread, is old. */
+function observeRuns(runs: RunMemory, thread: AgentAwarenessThread): void {
+  runs.workingRunId = workingRunIdOf(thread) ?? runs.workingRunId;
+  if (thread.latestRunCompletedAt == null) return;
+  const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
+  const key = `${thread.latestRunId}@${completedAt}`;
+  if (runs.end?.key === key) return;
+  runs.end = {
+    key,
+    owed: !showsEarlierRun(thread, runs) || completedAt >= runs.firstSeenAt,
+  };
 }
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
@@ -384,7 +391,8 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
   readonly pendingSubagentRequest: SubagentRequestAwareness | null;
-  readonly workingRun: WorkingRun | undefined;
+  /** The shell shows an earlier run's end that the phone already has. */
+  readonly showsAnsweredEarlierRun: boolean;
 }): {
   readonly projectId: string | null;
   readonly state: RelayAgentActivityState | null;
@@ -422,8 +430,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
   // The relay alerts on every move into an ended phase, so the earlier run clears the card instead.
   const earlierRunEnded =
-    (state?.phase === "completed" || state?.phase === "failed") &&
-    showsEarlierRun(input.thread.value, input.workingRun);
+    (state?.phase === "completed" || state?.phase === "failed") && input.showsAnsweredEarlierRun;
   return {
     projectId: input.thread.value.projectId,
     state:
@@ -510,8 +517,8 @@ export const make = Effect.gen(function* () {
   // its first alert time through parent renames, relinks and the parent's own requests.
   const childAlertByThread = new Map<ThreadId, SubagentAlert>();
   const subagentRequests = new Map<ThreadId, SubagentRequest>();
-  // The newest run each thread was seen working on. It outlives relinks: it describes the thread.
-  const workingRunByThread = new Map<ThreadId, WorkingRun>();
+  // Each thread's runs as seen here. It outlives relinks: it describes the thread.
+  const runsByThread = new Map<ThreadId, RunMemory>();
 
   const readSecretString = (name: string) =>
     secrets
@@ -704,35 +711,33 @@ export const make = Effect.gen(function* () {
       // Subagents and side chats have no relay rows to clear; per-event tombstones would needlessly redeliver user aggregates.
       return;
     }
+    let runs: RunMemory | undefined;
     if (threadShell === null) {
-      workingRunByThread.delete(threadId);
+      runsByThread.delete(threadId);
     } else {
-      const runId = workingRunIdOf(threadShell);
-      const previous = workingRunByThread.get(threadId);
-      if (runId !== null && previous?.runId !== runId) {
-        workingRunByThread.set(threadId, {
-          runId,
-          seenAt: (yield* DateTime.now).epochMilliseconds,
-          earlierUnpublished:
-            heldCompletions.has(threadId) || (previous !== undefined && !previous.endPublished),
-          endPublished: false,
-        });
-      }
+      runs = runsByThread.get(threadId) ?? {
+        firstSeenAt: (yield* DateTime.now).epochMilliseconds,
+        workingRunId: null,
+        end: null,
+      };
+      runsByThread.set(threadId, runs);
+      observeRuns(runs, threadShell);
     }
-    let workingRun = workingRunByThread.get(threadId);
-    // A quiet run that shows a published earlier run again has nothing left to deliver, even
-    // while its clear is held.
-    if (
+    const showsAnsweredEarlierRun =
+      runs !== undefined &&
       threadShell !== null &&
-      workingRun !== undefined &&
-      showsEarlierRun(threadShell, workingRun)
-    ) {
-      workingRun = { ...workingRun, endPublished: true };
-      workingRunByThread.set(threadId, workingRun);
-    }
-    const markEndPublished = () => {
-      if (workingRun !== undefined && threadShell?.latestRunCompletedAt != null) {
-        workingRunByThread.set(threadId, { ...workingRun, endPublished: true });
+      showsEarlierRun(threadShell, runs) &&
+      runs.end?.owed === false;
+    // A settle after the end dismisses it. A settle from before the end, as when a late report
+    // lands on a settled thread, hides it without showing it, so the end stays owed.
+    const markEndHandled = (
+      handled = threadShell?.settledOverride !== "settled" ||
+        (threadShell.settledAt != null &&
+          threadShell.latestRunCompletedAt != null &&
+          DateTime.isGreaterThan(threadShell.settledAt, threadShell.latestRunCompletedAt)),
+    ) => {
+      if (handled && runs?.end != null && threadShell?.latestRunCompletedAt != null) {
+        runs.end.owed = false;
       }
     };
     const thread =
@@ -747,7 +752,7 @@ export const make = Effect.gen(function* () {
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
-      workingRun,
+      showsAnsweredEarlierRun,
     });
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
@@ -755,7 +760,10 @@ export const make = Effect.gen(function* () {
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !hasLivePublishedState(publishedStateByThread, threadId)
     ) {
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
+      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) {
+        markEndHandled();
+        return;
+      }
     }
     const heartbeatDue =
       heartbeatDueByWorkingThread.get(threadId) === true &&
@@ -770,7 +778,7 @@ export const make = Effect.gen(function* () {
       // Clear moot deadlines so later transient nulls cannot skip their deferral window.
       publishConfirmDeadlines.delete(threadId);
       heldCompletions.delete(threadId);
-      markEndPublished();
+      markEndHandled();
       yield* Effect.logDebug("agent activity publish skipped; projected state unchanged", {
         environmentId,
         threadId,
@@ -821,7 +829,7 @@ export const make = Effect.gen(function* () {
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
               pendingSubagentRequest: null,
-              workingRun,
+              showsAnsweredEarlierRun,
             })
           : null;
       if (unsettled?.state?.phase === "completed") {
@@ -832,7 +840,7 @@ export const make = Effect.gen(function* () {
           reason: unsettled.reason,
         }).pipe(withRelayClientTracing);
         heldCompletions.delete(threadId);
-        markEndPublished();
+        markEndHandled(true);
         publishedWaitByThread.delete(threadId);
         publishConfirmDeadlines.set(threadId, nowMs + 5_000);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
@@ -887,7 +895,7 @@ export const make = Effect.gen(function* () {
     }
     publishConfirmDeadlines.delete(threadId);
     heldCompletions.delete(threadId);
-    markEndPublished();
+    markEndHandled();
     if (isHeartbeatPhase(state?.phase)) {
       heartbeatDueByWorkingThread.set(threadId, false);
     } else {

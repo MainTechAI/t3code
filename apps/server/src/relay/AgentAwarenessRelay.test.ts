@@ -895,7 +895,7 @@ describe("AgentAwarenessRelay", () => {
           );
           yield* relay.publishThread(THREAD_ID);
         });
-      const failed = (runId: string, completedAt: DateTime.Utc) =>
+      const failed = (runId: string, completedAt: DateTime.Utc, settled = false) =>
         Effect.gen(function* () {
           yield* Ref.set(
             currentShell,
@@ -904,6 +904,7 @@ describe("AgentAwarenessRelay", () => {
               latestRunId: RunId.make(runId),
               latestRunCompletedAt: completedAt,
               updatedAt: yield* DateTime.now,
+              settledOverride: settled ? "settled" : null,
             }),
           );
           yield* relay.publishThread(THREAD_ID);
@@ -912,6 +913,7 @@ describe("AgentAwarenessRelay", () => {
       yield* TestClock.adjust("1 minute");
       const aFailedAt = yield* DateTime.now;
       yield* failed("A", aFailedAt);
+      const bFailedAt = DateTime.add(aFailedAt, { minutes: 1, seconds: 1 });
       for (const check of ["B", "C"]) {
         yield* TestClock.adjust("1 minute");
         yield* working(check);
@@ -921,9 +923,23 @@ describe("AgentAwarenessRelay", () => {
       }
       assert.deepEqual(phases(), ["running", "failed", "running", null, "running", null]);
 
-      yield* TestClock.adjust("1 minute");
+      // A late report makes B, which ended quietly before C, the latest run. It lands on the
+      // settled thread before its wake unsettles it.
+      yield* failed("B", bFailedAt, true);
+      yield* failed("B", bFailedAt);
+      assert.deepEqual(phases().slice(-1), ["failed"]);
+
+      // D's quiet end is missed when E starts, so E ends showing B again.
       yield* working("D");
-      yield* failed("D", yield* DateTime.now);
+      yield* working("E");
+      yield* failed("B", bFailedAt);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases().slice(-2), ["running", null]);
+
+      yield* TestClock.adjust("1 minute");
+      yield* working("F");
+      yield* failed("F", yield* DateTime.now);
       assert.deepEqual(phases().slice(-2), ["running", "failed"]);
     }),
   );
