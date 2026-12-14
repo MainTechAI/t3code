@@ -821,6 +821,24 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "auto-settle-finished-threads",
+    title: msg("Auto-settle finished threads"),
+    to: "/settings/threads",
+    searchTerms: [msg("done complete model ai smart automatically sidebar text generation")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
+    id: "suggest-threads-to-settle",
+    title: msg("Suggest threads to settle"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("suggest suggestion mark done finished model ai scan sidebar text generation"),
+    ],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
     id: "keep-threads-with-pull-requests",
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",

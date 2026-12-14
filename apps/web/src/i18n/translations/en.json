@@ -18828,6 +18828,8 @@
   "2cbe9321e5d8acd4": "Auto-settle inactive threads",
   "388f38e8ab00ab3f": "Keep threads with a PR",
   "b30df6c651944a20": "Auto-settle merged threads",
+  "2782daac7617eb0c": "Auto-settle finished threads",
+  "575317432996ff0d": "Suggest threads to settle",
   "0b9bf3c26e587da8": "Resume after usage limits",
   "f969738f6417c716": "Snooze until limits reset",
   "d5110e041bd41b25": "Snooze options",
@@ -18961,6 +18963,10 @@
   "c3f360650bc87130": "Auto-settle",
   "228fbe1ed8abbc08": "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
   "044afcb0ca6a65e0": "Reset auto-settle on merge to default",
+  "1647aefbb656482a": "The text generation model reads a thread once its work stops and you have seen the result, and settles it if nothing is left to do.",
+  "fe81a5359246a50a": "Reset auto-settle finished threads to default",
+  "2551985765e05610": "The text generation model reads a thread once its work stops and you have seen the result, and marks it if nothing is left to do. Nothing settles until you agree.",
+  "c7f74e76f95c7faf": "Reset settle suggestions to default",
   "b15891e39aabdcdc": "Sidebar threads with no activity for this long settle automatically.",
   "f04a742044ab187f": "Reset auto-settle to default",
   "35529621835469c0": "Any new activity un-settles a thread automatically.",
@@ -20933,6 +20939,8 @@
   "6038bf222888a552": "sidebar inactivity days no activity automatically",
   "94f4f71d712505e4": "claude context compaction idle cache tokens usage summary resume",
   "3792d438dd71b999": "pull request merge closed automatically sidebar",
+  "425b14af0e4aba80": "done complete model ai smart automatically sidebar text generation",
+  "b412f98f2bbf8af6": "suggest suggestion mark done finished model ai scan sidebar text generation",
   "6481013eafb34fdb": "pull request inactivity auto-settle merge close sidebar",
   "f1c5283ef348ebb4": "thread timeout activity sidebar",
   "06fc34ffaa476b64": "notification sound alert completion input approval desktop",
@@ -21177,6 +21185,24 @@
   "ed6d7d499e49f776": ", working",
   "e2d530b6975f1016": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
+  "c32588679ff39e16": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread looks finished"],
+        "other": [["count"], " threads look finished"]
+      }
+    ]
+  ],
+  "bdc24968813eff24": "Settle finished threads automatically?",
+  "86ec81215e097c6a": "Looks finished",
+  "68205fec34846b95": "The text generation model read them and found nothing left to do. Nothing settles until you agree.",
+  "0abe870ba6d8918f": "Settle all",
+  "9de9e451a92c8f67": "Stop suggesting",
+  "9a4db49a2e39af30": "From now on, threads like these settle on their own once you have seen the result. You can turn this off in Settings.",
+  "3be75567b620ed9b": "Always settle",
+  "3211a8ee83c9cea0": "Not finished",
   "0d3c18666db35887": ["Group actions for ", ["name"]],
   "e63f39d2dec63ede": "Unpin group",
   "9f574222c0dc9b59": "Pin group",

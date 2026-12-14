@@ -134,6 +134,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Sent by macOS servers, which honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   threadAutoSettlementScope: Schema.optionalKey(Schema.Boolean),
+  /** Hide the switch when absent; older servers drop the setting and never review a thread. */
+  threadAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
+  /** Serves `server.subscribeSettleSuggestions`; older servers reject the subscription. */
+  threadSettleSuggestions: Schema.optionalKey(Schema.Boolean),
   threadRestartContinuation: Schema.optionalKey(Schema.Boolean),
   projectSettingsOverrides: Schema.optionalKey(Schema.Boolean),
   /** Hide the switch when absent; older servers silently drop per-project provider patches. */

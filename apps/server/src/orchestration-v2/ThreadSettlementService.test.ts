@@ -323,6 +323,116 @@ describe("resolveAutoSettlementAt", () => {
   });
 });
 
+describe("settlement review", () => {
+  const HOUR_MS = 60 * 60 * 1_000;
+  const finished = {
+    status: "completed",
+    latestUserMessageAt: at(-3 * HOUR_MS),
+    latestRunRequestedAt: at(-3 * HOUR_MS),
+    latestRunStartedAt: at(-3 * HOUR_MS),
+    latestRunCompletedAt: at(-2 * HOUR_MS),
+    lastVisitedAt: at(-HOUR_MS),
+  } satisfies Partial<SettlementShell>;
+  const settle = (thread: SettlementShell, review?: { activityAtMs: number; done: boolean }) =>
+    ThreadSettlementService.resolveAutoSettlementAt({
+      thread,
+      pullRequest: null,
+      nowMs: NOW_MS,
+      autoSettleAfterDays: null,
+      autoSettleOnMerge: true,
+      autoSettleWhenDone: true,
+      review,
+    });
+
+  it("reads a thread only once its work has stopped and the user has seen it", () => {
+    const due = (overrides: Partial<ProjectionStore.ProjectionSettlementCandidate>) =>
+      ThreadSettlementService.settlementReviewActivityAtMs(
+        { ...shell(finished), ...overrides },
+        NOW_MS,
+      );
+    expect(due({})).toBe(NOW_MS - 2 * HOUR_MS);
+    expect(due({ lastVisitedAt: null })).toBe(NOW_MS - 2 * HOUR_MS);
+    // Unread, still being read, or answered by a message the agent has not replied to.
+    expect(due({ lastVisitedAt: at(-2.5 * HOUR_MS) })).toBeNull();
+    expect(due({ lastVisitedAt: at(-60_000) })).toBeNull();
+    expect(due({ latestUserMessageAt: at(-HOUR_MS) })).toBeNull();
+    expect(due({ status: "failed" })).toBeNull();
+    expect(due({ status: "interrupted" })).toBeNull();
+    // The user asked to see it again, or a pull request still decides it.
+    expect(due({ lastSnoozeWakeAt: at(-HOUR_MS) })).toBeNull();
+    expect(due({ pinnedAt: at(-DAY_MS) })).toBeNull();
+    expect(due({ pullRequests: [persistedLink("open", at(-DAY_MS))] })).toBeNull();
+    expect(due({ pullRequests: [persistedLink(null, at(-DAY_MS))] })).toBeNull();
+    expect(
+      due({
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent",
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("settles only on a verdict for the thread's latest activity", () => {
+    const thread = shell(finished);
+    const activityAtMs = NOW_MS - 2 * HOUR_MS;
+    expect(settle(thread)).toBeNull();
+    expect(settle(thread, { activityAtMs, done: false })).toBeNull();
+    expect(settle(thread, { activityAtMs, done: true })).toEqual(at(-2 * HOUR_MS));
+    expect(settle(thread, { activityAtMs: activityAtMs - 1, done: true })).toBeNull();
+    expect(
+      settle(shell({ ...finished, lastVisitedAt: at(-2.5 * HOUR_MS) }), {
+        activityAtMs,
+        done: true,
+      }),
+    ).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread,
+        pullRequest: null,
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+        autoSettleWhenDone: false,
+        review: { activityAtMs, done: true },
+      }),
+    ).toBeNull();
+    expect(
+      ThreadSettlementService.settlementReviewDue({ thread, review: undefined, nowMs: NOW_MS }),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.settlementReviewDue({
+        thread,
+        review: { activityAtMs },
+        nowMs: NOW_MS,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps offering a finished thread while the user looks at it again", () => {
+    const activityAtMs = NOW_MS - 2 * HOUR_MS;
+    const suggest = (
+      thread: SettlementShell,
+      review: { activityAtMs: number; done: boolean; reason: string } | undefined,
+    ) => ThreadSettlementService.settlementSuggestion({ thread, review, nowMs: NOW_MS });
+    const done = { activityAtMs, done: true, reason: "Merged and confirmed." };
+    expect(suggest(shell(finished), done)).toEqual({
+      threadId: shell(finished).id,
+      reason: "Merged and confirmed.",
+    });
+    // Opening it again would hold back an automatic settle, but the offer stays.
+    const reopened = shell({ ...finished, lastVisitedAt: at(-60_000) });
+    expect(settle(reopened, done)).toBeNull();
+    expect(suggest(reopened, done)).not.toBeNull();
+    expect(suggest(shell(finished), undefined)).toBeNull();
+    expect(suggest(shell(finished), { ...done, done: false })).toBeNull();
+    // A new message, or a snooze, makes the verdict stale.
+    expect(suggest(shell({ ...finished, latestUserMessageAt: at(-HOUR_MS) }), done)).toBeNull();
+    expect(suggest(shell({ ...finished, pinnedAt: at(-DAY_MS) }), done)).toBeNull();
+  });
+});
+
 describe("isSnoozed", () => {
   const snoozed = { snoozedAt: at(-2 * DAY_MS), snoozedUntil: at(DAY_MS) };
   it("defers existing input while new questions and approvals wake the thread", () => {

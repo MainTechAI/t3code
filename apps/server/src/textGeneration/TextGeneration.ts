@@ -31,6 +31,8 @@ export type {
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
+  SettlementReviewGenerationInput,
+  SettlementReviewGenerationResult,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
@@ -47,6 +49,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
+  | "generateSettlementReview"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -206,6 +209,17 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
       );
     }),
+    generateSettlementReview: Effect.fn("TextGeneration.generateSettlementReview")(
+      function (input) {
+        return generate(
+          "generateSettlementReview",
+          input.modelSelection,
+          input.projectId,
+          (service, modelSelection) =>
+            service.generateSettlementReview({ ...input, modelSelection }),
+        );
+      },
+    ),
     generateTranscriptionPostProcessing: Effect.fn(
       "TextGeneration.generateTranscriptionPostProcessing",
     )(function (input) {

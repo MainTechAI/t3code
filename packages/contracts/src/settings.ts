@@ -1273,6 +1273,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "sidebarAutoSettleOnMerge",
   "sidebarAutoSettleAfterDays",
   "sidebarAutoSettleKeepPullRequests",
+  "sidebarAutoSettleWhenDone",
+  "sidebarSettleSuggestions",
   "continueThreadsAfterServerUpdate",
   "responseStreamingMode",
   "speechProjectCustomWords",
@@ -1313,6 +1315,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
+  sidebarAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
+  sidebarSettleSuggestions: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
@@ -1377,6 +1381,14 @@ export class DatabaseReclaimError extends Schema.TaggedError<DatabaseReclaimErro
     return this.reason;
   }
 }
+
+/** A thread a model found finished, offered to the user to settle. */
+export const ThreadSettleSuggestion = Schema.Struct({
+  threadId: ThreadId,
+  /** The model's one-sentence reason, in the user's language. */
+  reason: Schema.String,
+});
+export type ThreadSettleSuggestion = typeof ThreadSettleSuggestion.Type;
 
 export function shouldRecommendDatabaseCompaction(status: DatabaseStorageStatus): boolean {
   return (
@@ -1610,6 +1622,13 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** The text generation model reads each stopped thread once and settles it when its work is done. */
+  sidebarAutoSettleWhenDone: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * The text generation model reads each stopped thread once and marks the finished ones. A marked
+   * thread stays where it is until the user settles it.
+   */
+  sidebarSettleSuggestions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -2295,6 +2314,8 @@ export const ServerSettingsPatch = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
+  sidebarAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
+  sidebarSettleSuggestions: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
