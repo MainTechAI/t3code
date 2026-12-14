@@ -223,6 +223,7 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as ThreadFileScopeService from "../ThreadFileScopeService.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -3172,6 +3173,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__html_render",
   "mcp__t3-code__send_to_user",
   "mcp__t3-code__t3_submit_output",
+  "mcp__t3-code__t3_thread_scope",
 ];
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
@@ -6771,6 +6773,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const threadFileScopeOption = yield* Effect.serviceOption(
+    ThreadFileScopeService.ThreadFileScopeService,
+  );
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -14733,6 +14738,49 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 "This tool requires approval in Plan mode, but approvals are disabled for this thread.",
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
+          }
+
+          if (Option.isSome(threadFileScopeOption)) {
+            const scopeAccessKind =
+              toolName === "Edit" ||
+              toolName === "Write" ||
+              toolName === "MultiEdit" ||
+              toolName === "NotebookEdit"
+                ? ("write" as const)
+                : toolName === "Read" || toolName === "Glob" || toolName === "Grep"
+                  ? ("read" as const)
+                  : null;
+            if (scopeAccessKind !== null) {
+              const rawPaths = [
+                inputRecordValue(nativeToolInput, "file_path"),
+                inputRecordValue(nativeToolInput, "notebook_path"),
+                inputRecordValue(nativeToolInput, "path"),
+              ].filter(
+                (value): value is string => typeof value === "string" && value.trim() !== "",
+              );
+              if (rawPaths.length > 0) {
+                const scopeMode = Option.isSome(serverSettings)
+                  ? yield* serverSettings.value.getSettings.pipe(
+                      Effect.map((settings) => settings.threadFileScopeMode),
+                      Effect.orElseSucceed(() => "auto-approve" as const),
+                    )
+                  : ("auto-approve" as const);
+                const access = yield* threadFileScopeOption.value.checkToolAccess({
+                  threadId: context.input.threadId,
+                  workspacePath: context.input.runtimePolicy.cwd ?? "",
+                  kind: scopeAccessKind,
+                  targetPaths: rawPaths,
+                  mode: scopeMode,
+                });
+                if (!access.allowed) {
+                  return {
+                    behavior: "deny",
+                    message: access.message,
+                    toolUseID: callbackOptions.toolUseID,
+                  } satisfies PermissionResult;
+                }
+              }
+            }
           }
 
           if (!requiresClaudeApproval(context)) {

@@ -81,6 +81,10 @@ import {
   McpServers,
 } from "./agentTools.ts";
 
+export const ThreadFileScopeMode = Schema.Literals(["auto-approve", "require-approval", "off"]);
+export type ThreadFileScopeMode = typeof ThreadFileScopeMode.Type;
+export const DEFAULT_THREAD_FILE_SCOPE_MODE: ThreadFileScopeMode = "auto-approve";
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -1275,6 +1279,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "sidebarAutoSettleKeepPullRequests",
   "sidebarAutoSettleWhenDone",
   "sidebarSettleSuggestions",
+  "parallelThreadAwareness",
+  "threadFileScopeMode",
   "continueThreadsAfterServerUpdate",
   "responseStreamingMode",
   "speechProjectCustomWords",
@@ -1317,6 +1323,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
   sidebarSettleSuggestions: Schema.optionalKey(Schema.Boolean),
+  parallelThreadAwareness: Schema.optionalKey(Schema.Boolean),
+  threadFileScopeMode: ForwardCompatibleOptional(ThreadFileScopeMode),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
@@ -1629,6 +1637,12 @@ export const ServerSettings = Schema.Struct({
    * thread stays where it is until the user settles it.
    */
   sidebarSettleSuggestions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Inject a short summary of other active threads and their file scopes on turn start. */
+  parallelThreadAwareness: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Controls Rust-style read/write file scope promises across parallel threads. */
+  threadFileScopeMode: ThreadFileScopeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_THREAD_FILE_SCOPE_MODE)),
+  ),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -2316,6 +2330,8 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleWhenDone: Schema.optionalKey(Schema.Boolean),
   sidebarSettleSuggestions: Schema.optionalKey(Schema.Boolean),
+  parallelThreadAwareness: Schema.optionalKey(Schema.Boolean),
+  threadFileScopeMode: Schema.optionalKey(ThreadFileScopeMode),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),

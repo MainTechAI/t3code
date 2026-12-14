@@ -52,6 +52,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as SettlementReviews from "./SettlementReviews.ts";
+import * as ThreadFileScopeService from "./ThreadFileScopeService.ts";
 import { settlementReviewConversation } from "./settlementReviewConversation.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
 
@@ -431,6 +432,13 @@ export const make = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const reviews = yield* SettlementReviews.SettlementReviews;
+  const threadFileScopeOption = yield* Effect.serviceOption(
+    ThreadFileScopeService.ThreadFileScopeService,
+  );
+  const releaseThreadScope = (threadId: ThreadId) =>
+    Option.isSome(threadFileScopeOption)
+      ? threadFileScopeOption.value.releaseActiveRun(threadId)
+      : Effect.void;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
@@ -1132,12 +1140,16 @@ export const make = Effect.gen(function* () {
     switch (event.type) {
       case "thread.settled":
         return cleanUpSettledThread(event.threadId).pipe(
+          Effect.andThen(releaseThreadScope(event.threadId)),
           Effect.andThen(reviews.forget(event.threadId)),
           Effect.andThen(enqueueFullSweep()),
         );
       case "thread.archived":
       case "thread.deleted":
-        return reviews.forget(event.threadId).pipe(Effect.andThen(enqueueFullSweep()));
+        return releaseThreadScope(event.threadId).pipe(
+          Effect.andThen(reviews.forget(event.threadId)),
+          Effect.andThen(enqueueFullSweep()),
+        );
       case "thread.pull-request-link-updated":
       case "thread.pull-request-synced":
       case "thread.issue-synced":
@@ -1179,7 +1191,7 @@ export const make = Effect.gen(function* () {
         return ["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
           event.payload.status,
         )
-          ? enqueueThread(event.threadId)
+          ? releaseThreadScope(event.threadId).pipe(Effect.andThen(enqueueThread(event.threadId)))
           : Effect.void;
       default:
         return Effect.void;

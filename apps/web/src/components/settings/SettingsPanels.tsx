@@ -28,6 +28,7 @@ import {
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
+  type ThreadFileScopeMode,
   type QuitConfirmationMode,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
@@ -157,6 +158,22 @@ const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
 const RESPONSE_STREAMING_MODE_DESCRIPTIONS: Record<ResponseStreamingMode, string> = {
   turn: msg("Text appears once the agent finishes its turn."),
   paragraph: msg("Each paragraph or code block appears as soon as it is complete."),
+};
+
+const THREAD_FILE_SCOPE_MODE_LABELS: Record<ThreadFileScopeMode, string> = {
+  "auto-approve": msg("Auto-approve (default)"),
+  "require-approval": msg("Require approval"),
+  off: msg("Off"),
+};
+
+const THREAD_FILE_SCOPE_MODE_DESCRIPTIONS: Record<ThreadFileScopeMode, string> = {
+  "auto-approve": msg(
+    "Non-conflicting read and write file promises are approved immediately; conflicting writes and out-of-scope file touches are blocked.",
+  ),
+  "require-approval": msg(
+    "Agents must promise their read and write files and wait for approval before touching files.",
+  ),
+  off: msg("Do not enforce file scope promises across parallel threads."),
 };
 
 const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {
@@ -603,6 +620,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarSettleSuggestions !== DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions
       ? [gt`Suggest threads to settle`]
       : []),
+    ...(settings.parallelThreadAwareness !== DEFAULT_UNIFIED_SETTINGS.parallelThreadAwareness
+      ? [gt`Parallel thread awareness`]
+      : []),
+    ...(settings.threadFileScopeMode !== DEFAULT_UNIFIED_SETTINGS.threadFileScopeMode
+      ? [gt`Thread file scope promises`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -799,6 +822,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       sidebarAutoSettleWhenDone: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleWhenDone,
       sidebarSettleSuggestions: DEFAULT_UNIFIED_SETTINGS.sidebarSettleSuggestions,
+      parallelThreadAwareness: DEFAULT_UNIFIED_SETTINGS.parallelThreadAwareness,
+      threadFileScopeMode: DEFAULT_UNIFIED_SETTINGS.threadFileScopeMode,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2060,6 +2085,7 @@ export function ThreadsSettingsPanel() {
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const mixedThreadFileScopeMode = useScopedSettingsMixed(["threadFileScopeMode"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig
@@ -2073,6 +2099,9 @@ export function ThreadsSettingsPanel() {
   );
   const supportsSettleSuggestions = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadSettleSuggestions === true,
+  );
+  const supportsParallelThreadAwareness = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.parallelThreadAwareness === true,
   );
 
   const textGenerationTargets = useTextGenerationTargets({
@@ -2317,6 +2346,101 @@ export function ThreadsSettingsPanel() {
                 />
               }
             />
+          ) : null}
+
+          {supportsParallelThreadAwareness ? (
+            <>
+              <SettingsRow
+                serverScoped
+                settingKeys={["parallelThreadAwareness"]}
+                {...setting("parallel-thread-awareness")}
+                description={gt`Inject a short summary of other active parallel threads and their promised file scopes when a thread starts.`}
+                resetAction={
+                  settings.parallelThreadAwareness !==
+                  DEFAULT_UNIFIED_SETTINGS.parallelThreadAwareness ? (
+                    <SettingResetButton
+                      ariaLabel={gt`Reset parallel thread awareness to default`}
+                      onClick={() =>
+                        updateSettings({
+                          parallelThreadAwareness: DEFAULT_UNIFIED_SETTINGS.parallelThreadAwareness,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+                control={
+                  <ScopedSwitch
+                    settingKeys={["parallelThreadAwareness"]}
+                    checked={settings.parallelThreadAwareness}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ parallelThreadAwareness: Boolean(checked) })
+                    }
+                    aria-label={gt`Parallel thread awareness`}
+                  />
+                }
+              />
+              <SettingsRow
+                serverScoped
+                settingKeys={["threadFileScopeMode"]}
+                {...setting("thread-file-scope-promises")}
+                description={
+                  mixedThreadFileScopeMode
+                    ? gt`The selected targets use different file scope promise modes.`
+                    : messages(THREAD_FILE_SCOPE_MODE_DESCRIPTIONS[settings.threadFileScopeMode])
+                }
+                resetAction={
+                  settings.threadFileScopeMode !== DEFAULT_UNIFIED_SETTINGS.threadFileScopeMode ? (
+                    <SettingResetButton
+                      ariaLabel={gt`Reset thread file scope promises to default`}
+                      onClick={() =>
+                        updateSettings({
+                          threadFileScopeMode: DEFAULT_UNIFIED_SETTINGS.threadFileScopeMode,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+                control={
+                  <Select
+                    value={mixedThreadFileScopeMode ? null : settings.threadFileScopeMode}
+                    onValueChange={(value) => {
+                      if (
+                        value === "auto-approve" ||
+                        value === "require-approval" ||
+                        value === "off"
+                      ) {
+                        updateSettings({ threadFileScopeMode: value });
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="w-full sm:w-56"
+                      aria-label={gt`Thread file scope promises`}
+                    >
+                      <SelectValue>
+                        {(value: ThreadFileScopeMode | null) =>
+                          value === null
+                            ? gt`Mixed`
+                            : messages(THREAD_FILE_SCOPE_MODE_LABELS[value])
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="end" alignItemWithTrigger={false}>
+                      <SelectItem hideIndicator value="auto-approve">
+                        {messages(THREAD_FILE_SCOPE_MODE_LABELS["auto-approve"])}
+                      </SelectItem>
+                      <SelectItem hideIndicator value="require-approval">
+                        {messages(THREAD_FILE_SCOPE_MODE_LABELS["require-approval"])}
+                      </SelectItem>
+                      <SelectItem hideIndicator value="off">
+                        {messages(THREAD_FILE_SCOPE_MODE_LABELS.off)}
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                }
+              />
+            </>
           ) : null}
 
           <SettingsRow

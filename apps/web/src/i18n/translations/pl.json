@@ -25179,5 +25179,22 @@
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "bfd4ecb7c3b3287e": "Otwórz stronę pobierania",
-  "f463760dbdf1e4fa": ["Zaktualizuj ręcznie T3 Code do wersji ", ["version"], " na tym komputerze."]
+  "f463760dbdf1e4fa": [
+    "Zaktualizuj ręcznie T3 Code do wersji ",
+    ["version"],
+    " na tym komputerze."
+  ],
+  "329e396c15bb37a5": "Zatwierdzaj automatycznie (domyślnie)",
+  "0513507264b264c3": "Wymagaj zatwierdzenia",
+  "c62d9fa3dfb70b76": "Bezkonfliktowe deklaracje odczytu i zapisu plików są zatwierdzane natychmiast; sprzeczne zapisy i operacje poza zadeklarowanym zakresem są blokowane.",
+  "7ec8cbce70e2c02e": "Agenci muszą zadeklarować pliki do odczytu i zapisu oraz poczekać na zatwierdzenie przed ich użyciem.",
+  "6e6a5d85a84a7352": "Nie wymuszaj deklaracji zakresu plików między równoległymi wątkami.",
+  "1a0ea182a25576b5": "Świadomość równoległych wątków",
+  "2ca73eeb3daf4466": "Deklaracje zakresu plików wątków",
+  "c4e4570ee4b1c842": "Wstrzykuj krótkie podsumowanie innych aktywnych równoległych wątków i ich zadeklarowanych zakresów plików przy starcie wątku.",
+  "ee87292c9997cb60": "Przywróć domyślne ustawienie świadomości równoległych wątków",
+  "845d68c08caa3eee": "Wybrane cele używają różnych trybów deklaracji zakresu plików.",
+  "71b9f8a6cf0739a7": "Przywróć domyślne ustawienie deklaracji zakresu plików wątków",
+  "cc54c1abf6283a24": "rownolegle watki otoczenie kontekst aktywni agenci koordynacja",
+  "14a64c1422eaf2d9": "zakres plikow deklaracja blokada rust odczyt zapis konflikt rownolegle watki"
 }

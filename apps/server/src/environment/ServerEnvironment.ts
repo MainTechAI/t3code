@@ -258,6 +258,7 @@ export const make = Effect.gen(function* () {
       threadAutoSettlementScope: true,
       threadAutoSettleWhenDone: true,
       threadSettleSuggestions: true,
+      parallelThreadAwareness: true,
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
       projectProviderInstanceOverrides: true,

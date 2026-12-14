@@ -839,6 +839,20 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "parallel-thread-awareness",
+    title: msg("Parallel thread awareness"),
+    to: "/settings/threads",
+    searchTerms: [msg("parallel threads surroundings context sibling active agents coordination")],
+    scope: "project-defaults",
+  },
+  {
+    id: "thread-file-scope-promises",
+    title: msg("Thread file scope promises"),
+    to: "/settings/threads",
+    searchTerms: [msg("file scope promise borrow lock rust read write conflict parallel threads")],
+    scope: "project-defaults",
+  },
+  {
     id: "keep-threads-with-pull-requests",
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",

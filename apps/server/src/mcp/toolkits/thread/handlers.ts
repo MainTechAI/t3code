@@ -8,6 +8,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -29,6 +30,9 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import * as ThreadFileScopeService from "../../../orchestration-v2/ThreadFileScopeService.ts";
+import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
@@ -568,6 +572,125 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         )
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
+    }),
+  ),
+  t3_thread_scope: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const { projection } = yield* readThread(undefined);
+      const scopeServiceOption = yield* Effect.serviceOption(
+        ThreadFileScopeService.ThreadFileScopeService,
+      );
+      if (Option.isNone(scopeServiceOption)) {
+        return {
+          status: "disabled" as const,
+          scope: null,
+          conflicts: [],
+          advisoryOverlaps: [],
+          activeSiblings: [],
+        };
+      }
+      const scopeService = scopeServiceOption.value;
+      const projectStoreOption = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+      const settingsOption = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const workspaceRoot = Option.isSome(projectStoreOption)
+        ? yield* projectStoreOption.value.getShell(projection.thread.projectId).pipe(
+            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot ?? ""),
+            Effect.orElseSucceed(() => ""),
+          )
+        : "";
+      const workspacePath = projection.thread.worktreePath ?? workspaceRoot;
+      const scopeMode = Option.isSome(settingsOption)
+        ? yield* settingsOption.value.getSettings.pipe(
+            Effect.map(
+              (settings) =>
+                resolveProjectSettings(settings, projection.thread.projectId).settings
+                  .threadFileScopeMode,
+            ),
+            Effect.orElseSucceed(() => "auto-approve" as const),
+          )
+        : ("auto-approve" as const);
+
+      const toSummary = (entry: ThreadFileScopeService.ThreadFileScopeEntry | null) =>
+        entry === null
+          ? null
+          : {
+              threadId: entry.threadId,
+              title: entry.title,
+              summary: entry.summary,
+              branch: entry.branch,
+              writePaths: [...entry.writePaths],
+              readPaths: [...entry.readPaths],
+              status: entry.status,
+            };
+
+      if (input.action === "release") {
+        yield* scopeService.releaseScope(projection.thread.id);
+        const activeSiblings = yield* scopeService.listSiblings({
+          projectId: projection.thread.projectId,
+          excludeThreadId: projection.thread.id,
+          workspacePath,
+        });
+        return {
+          status: "released" as const,
+          scope: null,
+          conflicts: [],
+          advisoryOverlaps: [],
+          activeSiblings: activeSiblings.map((sibling) => ({
+            ...sibling,
+            writePaths: [...sibling.writePaths],
+            readPaths: [...sibling.readPaths],
+          })),
+        };
+      }
+
+      if (input.action === "inspect") {
+        const currentScope = yield* scopeService.getScope(projection.thread.id);
+        const activeSiblings = yield* scopeService.listSiblings({
+          projectId: projection.thread.projectId,
+          excludeThreadId: projection.thread.id,
+          workspacePath,
+        });
+        return {
+          status: scopeMode === "off" ? ("disabled" as const) : ("ok" as const),
+          scope: toSummary(currentScope),
+          conflicts: [],
+          advisoryOverlaps: [],
+          activeSiblings: activeSiblings.map((sibling) => ({
+            ...sibling,
+            writePaths: [...sibling.writePaths],
+            readPaths: [...sibling.readPaths],
+          })),
+        };
+      }
+
+      const declared = yield* scopeService.declareScope({
+        threadId: projection.thread.id,
+        projectId: projection.thread.projectId,
+        title: projection.thread.title,
+        workspacePath,
+        branch: projection.thread.branch ?? null,
+        summary: input.summary,
+        writePaths: input.writePaths,
+        readPaths: input.readPaths,
+        replace: input.replace,
+        mode: scopeMode,
+      });
+      const activeSiblings = yield* scopeService.listSiblings({
+        projectId: projection.thread.projectId,
+        excludeThreadId: projection.thread.id,
+        workspacePath,
+      });
+      return {
+        status: declared.status,
+        scope: toSummary(declared.scope),
+        conflicts: [...declared.conflicts],
+        advisoryOverlaps: [...declared.advisoryOverlaps],
+        activeSiblings: activeSiblings.map((sibling) => ({
+          ...sibling,
+          writePaths: [...sibling.writePaths],
+          readPaths: [...sibling.readPaths],
+        })),
+      };
     }),
   ),
 });

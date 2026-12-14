@@ -23507,5 +23507,18 @@
     "Atualize o T3 Code manualmente para a versão ",
     ["version"],
     " nesta máquina."
-  ]
+  ],
+  "329e396c15bb37a5": "Aprovar automaticamente (padrão)",
+  "0513507264b264c3": "Exigir aprovação",
+  "c62d9fa3dfb70b76": "Promessas de leitura e gravação de arquivos sem conflitos são aprovadas imediatamente; gravações conflitantes e acessos fora do escopo declarado são bloqueados.",
+  "7ec8cbce70e2c02e": "Os agentes devem declarar seus arquivos de leitura e gravação e aguardar aprovação antes de tocá-los.",
+  "6e6a5d85a84a7352": "Não impor promessas de escopo de arquivos entre threads paralelas.",
+  "1a0ea182a25576b5": "Consciência de threads paralelas",
+  "2ca73eeb3daf4466": "Promessas de escopo de arquivos de threads",
+  "c4e4570ee4b1c842": "Injetar um breve resumo de outras threads paralelas ativas e seus escopos de arquivos prometidos ao iniciar uma thread.",
+  "ee87292c9997cb60": "Redefinir consciência de threads paralelas para o padrão",
+  "845d68c08caa3eee": "Os destinos selecionados usam diferentes modos de promessas de escopo de arquivos.",
+  "71b9f8a6cf0739a7": "Redefinir promessas de escopo de arquivos de threads para o padrão",
+  "cc54c1abf6283a24": "threads paralelas contexto entorno agentes ativos coordenacao",
+  "14a64c1422eaf2d9": "escopo arquivos promessa bloqueio rust leitura gravacao conflito threads paralelas"
 }
