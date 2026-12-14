@@ -16169,4 +16169,181 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isFalse(selExpandedIds.has(String(selSignoff.itemId)));
       }),
   );
+
+  it.effect(
+    "bounds shell, settlement, and awareness provider-thread reads across fresh sessions",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread:fresh-provider-reads");
+        const activePtId = ProviderThreadId.make("pt:fresh:active");
+        const runId = RunId.make("run:fresh-provider-reads:1");
+        const activeGoal = { objective: "Keep checks fast", status: "active" as const };
+        let seq = 0;
+
+        yield* store.apply(recordsThreadCreated(threadId));
+        yield* store.apply({
+          id: EventId.make(`event:fresh:${++seq}`),
+          type: "run.created",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: recordsAt(10),
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: activePtId,
+            userMessageId: MessageId.make("message:fresh:1"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: recordsAt(10),
+            startedAt: recordsAt(10),
+            completedAt: recordsAt(10),
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+
+        const applyProviderThread = (
+          id: string,
+          instance: string,
+          second: number,
+          overrides: {
+            readonly ownerNodeId?: NodeId | null;
+            readonly goal?: { readonly objective: string; readonly status: "active" | "paused" };
+            readonly pendingBackgroundTasks?: ReadonlyArray<{
+              readonly kind: "background_task";
+              readonly taskId: string;
+              readonly needsUserAction: true;
+              readonly needsUserActionAt: string;
+            }>;
+          } = {},
+        ) =>
+          store.apply({
+            id: EventId.make(`event:fresh:${++seq}`),
+            type: "provider-thread.updated",
+            threadId,
+            occurredAt: recordsAt(second),
+            payload: {
+              id: ProviderThreadId.make(id),
+              driver,
+              providerInstanceId: ProviderInstanceId.make(instance),
+              providerSessionId: null,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              pendingBackgroundTasks: [],
+              createdAt: recordsAt(second),
+              updatedAt: recordsAt(second),
+              ...overrides,
+            },
+          });
+
+        yield* applyProviderThread("pt:fresh:opencode", "opencode", 5);
+        yield* applyProviderThread("pt:fresh:codex-1", "codex", 10, {
+          goal: { objective: "Inactive goal", status: "paused" },
+          pendingBackgroundTasks: [
+            {
+              kind: "background_task",
+              taskId: "retained-sign-in",
+              needsUserAction: true,
+              needsUserActionAt: DateTime.formatIso(recordsAt(12)),
+            },
+          ],
+        });
+        yield* applyProviderThread("pt:fresh:b-claude", "claude", 20);
+        yield* applyProviderThread("pt:fresh:a-replay", "replay", 20);
+        yield* applyProviderThread("pt:fresh:owned", "grok", 1, {
+          ownerNodeId: NodeId.make("node:fresh:owner"),
+        });
+        for (let i = 0; i < 40; i++) {
+          yield* applyProviderThread(`pt:fresh:bulk:${i}`, "replay", 40 + i);
+        }
+        yield* applyProviderThread(activePtId, "codex", 101, { goal: activeGoal });
+        // Exercise the legacy empty thread_id fallback in both shell_history_idx and pending_tasks_idx.
+        yield* sql`
+          UPDATE orchestration_v2_projection_provider_threads
+          SET thread_id = ''
+          WHERE provider_thread_id IN ('pt:fresh:opencode', 'pt:fresh:codex-1')
+        `;
+        yield* sql`ANALYZE`;
+
+        const shellTrace = traceSqlStatements();
+        const shell = yield* store
+          .getThreadShell(threadId)
+          .pipe(Effect.withTracer(shellTrace.tracer));
+        assert.deepEqual(
+          shell?.providerInstanceHistory,
+          ["opencode", "codex", "replay", "claude"].map((id) => ProviderInstanceId.make(id)),
+        );
+        assert.deepEqual(shell?.goal, activeGoal);
+        assert.deepEqual(
+          shell?.pendingBackgroundTasks?.map((task) => task.taskId),
+          ["retained-sign-in"],
+        );
+
+        const providerQueries = shellTrace.statements.filter((query) =>
+          query.includes("orchestration_v2_projection_provider_threads"),
+        );
+        assert.isTrue(
+          providerQueries.some((query) =>
+            query.includes("orchestration_v2_projection_provider_threads_pending_tasks_idx"),
+          ),
+        );
+        assert.isTrue(
+          providerQueries.some((query) =>
+            query.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
+          ),
+        );
+        for (const query of providerQueries) {
+          const plan = yield* queryPlan(query);
+          assert.isFalse(
+            plan.some((detail) =>
+              /\bSCAN (?:pt|orchestration_v2_projection_provider_threads)\b/.test(detail),
+            ),
+            `Unexpected full provider-thread scan: ${plan.join(" | ")}`,
+          );
+        }
+
+        const settlementTrace = traceSqlStatements();
+        const settlement = yield* store
+          .getSettlementCandidates(threadId)
+          .pipe(Effect.withTracer(settlementTrace.tracer));
+        assert.deepEqual(
+          settlement[0]?.pendingBackgroundTasks?.map((task) => task.taskId),
+          ["retained-sign-in"],
+        );
+        assert.isFalse(
+          settlementTrace.statements.some((query) =>
+            query.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
+          ),
+        );
+
+        const awarenessTrace = traceSqlStatements();
+        const awareness = yield* store
+          .getAgentAwarenessSnapshot(threadId)
+          .pipe(Effect.withTracer(awarenessTrace.tracer));
+        assert.deepEqual(
+          awareness.threads[0]?.pendingBackgroundTasks?.map((task) => task.taskId),
+          ["retained-sign-in"],
+        );
+        assert.isFalse(
+          awarenessTrace.statements.some((query) =>
+            query.includes("orchestration_v2_projection_provider_threads_shell_history_idx"),
+          ),
+        );
+      }),
+  );
 });

@@ -130,6 +130,10 @@ import { readableSearchText } from "./messageSearchIndex.ts";
 import {
   emptyScheduledRunCondition,
   humanUserMessageCondition,
+  shellProviderHistoryCondition,
+  shellProviderHistoryCreatedAtExpr,
+  shellProviderHistoryInstanceExpr,
+  shellProviderHistoryThreadIdExpr,
   trimmedTextSql,
 } from "../persistence/Migrations/138_QuietScheduledProjectionFlags.ts";
 import {
@@ -1553,6 +1557,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
 type ShellThreadRow = {
   readonly thread_id: string;
   readonly payload_json: string;
+  readonly active_provider_thread_id: string | null;
   readonly inherits_history: number;
   readonly worktree_path: string | null;
   readonly latest_run_id: string | null;
@@ -11181,6 +11186,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT
               t.thread_id,
               t.payload_json,
+              t.active_provider_thread_id,
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
@@ -11448,18 +11454,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE totals.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
       `;
 
-    const selectShellProviderThreadRows = (threadIds?: ReadonlyArray<ThreadId>) =>
-      threadIds === undefined
-        ? sql<PayloadRow & { readonly thread_id: string }>`
-            SELECT thread_id, payload_json
-            FROM orchestration_v2_projection_provider_threads
-            WHERE thread_id IS NOT NULL
-          `
-        : sql<PayloadRow & { readonly thread_id: string }>`
-            SELECT thread_id, payload_json
-            FROM orchestration_v2_projection_provider_threads
-            WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
-          `;
+    type ShellProviderInstanceHistoryRow = {
+      readonly thread_id: string;
+      readonly provider_instance_id: string;
+      readonly first_created_at: string;
+      readonly first_provider_thread_id: string;
+    };
+
+    const selectShellProviderThreadRows = (
+      threadIds: ReadonlyArray<ThreadId>,
+      activeProviderThreadIds: ReadonlyArray<string> = [],
+    ) => {
+      const pendingThreadFilter = sql`thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}) UNION ALL SELECT '')`;
+      if (activeProviderThreadIds.length === 0) {
+        return sql<PayloadRow & { readonly thread_id: string }>`
+          SELECT thread_id, payload_json
+          FROM orchestration_v2_projection_provider_threads
+            INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
+          WHERE ${pendingThreadFilter}
+            AND ${providerThreadHasPendingBackgroundTasks}
+        `;
+      }
+      // Full shell reads also need the active provider thread's goal; CROSS JOIN forces
+      // primary-key lookups instead of letting ANALYZE choose table scans.
+      return sql<PayloadRow & { readonly thread_id: string }>`
+        SELECT pt.thread_id, pt.payload_json
+        FROM (
+          SELECT rowid AS pt_rowid
+          FROM orchestration_v2_projection_provider_threads
+            INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
+          WHERE ${pendingThreadFilter}
+            AND ${providerThreadHasPendingBackgroundTasks}
+          UNION
+          SELECT pt.rowid AS pt_rowid
+          FROM json_each(${encodeIdList(activeProviderThreadIds)}) AS active
+          CROSS JOIN orchestration_v2_projection_provider_threads AS pt
+            ON pt.provider_thread_id = active.value
+          WHERE pt.thread_id IS NOT NULL
+            AND CASE WHEN json_valid(pt.payload_json)
+              THEN json_type(pt.payload_json, '$.goal') = 'object'
+              ELSE 0 END
+        ) AS matched
+        CROSS JOIN orchestration_v2_projection_provider_threads AS pt
+          ON pt.rowid = matched.pt_rowid
+      `;
+    };
+
+    // Loose index scan over shell_history_idx: one seek per distinct provider instance per thread.
+    const selectShellProviderInstanceHistoryRows = (threadIds: ReadonlyArray<ThreadId>) => {
+      const threadExpr = sql.literal(shellProviderHistoryThreadIdExpr("pt"));
+      const instanceExpr = sql.literal(shellProviderHistoryInstanceExpr("pt"));
+      const createdAtExpr = sql.literal(shellProviderHistoryCreatedAtExpr("pt"));
+      const condition = sql.literal(shellProviderHistoryCondition("pt"));
+      const nextHistoryRowid = (threadRef: string, afterCurrent: boolean) => sql`
+        SELECT pt.rowid
+        FROM orchestration_v2_projection_provider_threads pt
+          INDEXED BY orchestration_v2_projection_provider_threads_shell_history_idx
+        WHERE ${threadExpr} = ${sql.literal(threadRef)}
+          AND ${condition}
+          ${afterCurrent ? sql`AND ${instanceExpr} > ${sql.literal(shellProviderHistoryInstanceExpr("cur"))}` : sql``}
+        ORDER BY ${instanceExpr} ASC, ${createdAtExpr} ASC, pt.provider_thread_id ASC
+        LIMIT 1
+      `;
+      return sql<ShellProviderInstanceHistoryRow>`
+        WITH RECURSIVE
+          targets(thread_id) AS (SELECT DISTINCT value FROM json_each(${encodeIdList(threadIds)})),
+          first_rows(thread_id, first_rowid) AS (
+            SELECT t.thread_id, (${nextHistoryRowid("t.thread_id", false)})
+            FROM targets t
+            UNION ALL
+            SELECT f.thread_id, (${nextHistoryRowid("f.thread_id", true)})
+            FROM first_rows f
+            CROSS JOIN orchestration_v2_projection_provider_threads cur ON cur.rowid = f.first_rowid
+            WHERE f.first_rowid IS NOT NULL
+          )
+        SELECT
+          f.thread_id,
+          ${instanceExpr} AS provider_instance_id,
+          ${createdAtExpr} AS first_created_at,
+          pt.provider_thread_id AS first_provider_thread_id
+        FROM first_rows f
+        CROSS JOIN orchestration_v2_projection_provider_threads pt ON pt.rowid = f.first_rowid
+      `;
+    };
+
+    const providerInstanceHistoryByThreadIdFromRows = (
+      rows: ReadonlyArray<ShellProviderInstanceHistoryRow>,
+    ): Map<ThreadId, ReadonlyArray<ProviderInstanceId>> => {
+      const grouped = new Map<ThreadId, Array<ShellProviderInstanceHistoryRow>>();
+      for (const row of rows) {
+        const threadId = ThreadId.make(row.thread_id);
+        const existing = grouped.get(threadId) ?? [];
+        existing.push(row);
+        grouped.set(threadId, existing);
+      }
+      const result = new Map<ThreadId, ReadonlyArray<ProviderInstanceId>>();
+      for (const [threadId, entries] of grouped) {
+        entries.sort(
+          (left, right) =>
+            DateTime.toEpochMillis(DateTime.makeUnsafe(left.first_created_at)) -
+              DateTime.toEpochMillis(DateTime.makeUnsafe(right.first_created_at)) ||
+            left.first_provider_thread_id.localeCompare(right.first_provider_thread_id),
+        );
+        result.set(
+          threadId,
+          entries.map((entry) => ProviderInstanceId.make(entry.provider_instance_id)),
+        );
+      }
+      return result;
+    };
 
     const selectShellPendingTurnItemRows = (
       threadIds?: ReadonlyArray<ThreadId>,
@@ -11971,6 +12074,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ThreadId,
           ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>
         >;
+        readonly providerInstanceHistoryByThreadId?: ReadonlyMap<
+          ThreadId,
+          ReadonlyArray<ProviderInstanceId>
+        >;
         readonly pendingTurnItemsByThreadId: ReadonlyMap<
           ThreadId,
           ReadonlyArray<ShellPendingTurnItem>
@@ -12095,14 +12202,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,
-          providerInstanceHistory: providerInstanceHistoryForShell({
-            threadId: thread.id,
-            providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
-          }),
-          goal: activeProviderGoalForShell(
-            providerThreadsByThreadId.get(thread.id) ?? [],
-            thread.activeProviderThreadId,
-          ),
+          providerInstanceHistory: input.providerInstanceHistoryByThreadId?.get(thread.id) ?? [],
+          goal: activeProviderGoalForShell(providerThreads, thread.activeProviderThreadId),
           itemCount,
           updatedAt: thread.updatedAt,
         } satisfies ShellThreadState;
@@ -12136,12 +12237,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const threadIds: Array<ThreadId> = [];
       const forkIds: Array<ThreadId> = [];
       const activeRunIds: Array<string> = [];
+      const activeProviderThreadIds: Array<string> = [];
       for (const row of threadRows) {
         const id = ThreadId.make(row.thread_id);
         threadIds.push(id);
         if (row.inherits_history === 1) forkIds.push(id);
         if (row.active_run_id !== null && row.active_run_status === "running") {
           activeRunIds.push(row.active_run_id);
+        }
+        if (row.active_provider_thread_id !== null) {
+          activeProviderThreadIds.push(row.active_provider_thread_id);
         }
       }
       const forkRows = forkIds.length === 0 ? [] : yield* selectShellForkRows(forkIds);
@@ -12150,7 +12255,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         forkRows,
         runRows: forkRows.length === 0 ? [] : yield* selectShellForkRuns(forkRows),
         shellItemCountRows: yield* selectShellItemCounts(threadIds),
-        providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
+        providerThreadRows: yield* selectShellProviderThreadRows(
+          threadIds,
+          activeProviderThreadIds,
+        ),
+        providerInstanceHistoryRows: yield* selectShellProviderInstanceHistoryRows(threadIds),
         pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds, activeRunIds),
       };
     });
@@ -12164,11 +12273,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
       );
       const background = yield* pendingBackgroundDataByThreadId(rows);
+      const providerInstanceHistoryByThreadId = providerInstanceHistoryByThreadIdFromRows(
+        rows.providerInstanceHistoryRows,
+      );
       const shells: Array<OrchestrationV2ThreadShell> = [];
       for (const row of rows.threadRows) {
         const state = yield* shellThreadStateFromRow({
           row,
           itemCount: itemCounts.get(row.thread_id) ?? 0,
+          providerInstanceHistoryByThreadId,
           ...background,
         });
         let visibleItemCount = state.itemCount;

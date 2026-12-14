@@ -125,4 +125,48 @@ export default Effect.gen(function* () {
         AND quiet_scheduled_prompt <> NEW.quiet_scheduled;
     END
   `;
+
+  yield* sql.unsafe(`
+    CREATE INDEX IF NOT EXISTS orchestration_v2_projection_provider_threads_shell_history_idx
+    ON orchestration_v2_projection_provider_threads(
+      ${shellProviderHistoryThreadIdExpr()},
+      ${shellProviderHistoryInstanceExpr()},
+      ${shellProviderHistoryCreatedAtExpr()},
+      provider_thread_id
+    )
+    WHERE ${shellProviderHistoryCondition()}
+  `);
 });
+
+/**
+ * Shared SQL expressions for `orchestration_v2_projection_provider_threads_shell_history_idx`,
+ * letting shell reads seek the first provider thread per distinct instance in O(K log N).
+ */
+export function shellProviderHistoryThreadIdExpr(alias?: string) {
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  return `CASE WHEN ${prefix}thread_id <> '' THEN ${prefix}thread_id WHEN json_valid(${prefix}payload_json) THEN json_extract(${prefix}payload_json, '$.appThreadId') END`;
+}
+
+export function shellProviderHistoryInstanceExpr(alias?: string) {
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  return `COALESCE(${prefix}provider_instance_id, ${prefix}provider)`;
+}
+
+export function shellProviderHistoryCreatedAtExpr(alias?: string) {
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  return `CASE WHEN json_valid(${prefix}payload_json) THEN json_extract(${prefix}payload_json, '$.createdAt') END`;
+}
+
+export function shellProviderHistoryCondition(alias?: string) {
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  return `(
+    ${prefix}thread_id IS NOT NULL
+    AND ${prefix}owner_node_id IS NULL
+    AND CASE WHEN json_valid(${prefix}payload_json)
+      THEN json_extract(${prefix}payload_json, '$.appThreadId') IS NOT NULL
+        AND (${prefix}thread_id = '' OR ${prefix}thread_id = json_extract(${prefix}payload_json, '$.appThreadId'))
+        AND json_extract(${prefix}payload_json, '$.ownerNodeId') IS NULL
+        AND json_extract(${prefix}payload_json, '$.createdAt') IS NOT NULL
+      ELSE 0 END
+  )`;
+}
