@@ -941,6 +941,16 @@ describe("AgentAwarenessRelay", () => {
       yield* working("F");
       yield* failed("F", yield* DateTime.now);
       assert.deepEqual(phases().slice(-2), ["running", "failed"]);
+
+      // G is an ordinary run the relay never saw working. A later update keeps its end.
+      yield* TestClock.adjust("1 minute");
+      const gFailedAt = yield* DateTime.now;
+      for (const wait of ["30 seconds", "5 seconds"] as const) {
+        yield* failed("G", gFailedAt);
+        yield* TestClock.adjust(wait);
+      }
+      yield* relay.drain;
+      assert.deepEqual(phases().slice(-1), ["failed"]);
     }),
   );
 

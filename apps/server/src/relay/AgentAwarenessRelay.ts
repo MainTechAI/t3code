@@ -380,10 +380,11 @@ function observeRuns(runs: RunMemory, thread: AgentAwarenessThread): void {
   const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
   const key = `${thread.latestRunId}@${completedAt}`;
   if (runs.end?.key === key) return;
-  runs.end = {
-    key,
-    owed: !showsEarlierRun(thread, runs) || completedAt >= runs.firstSeenAt,
-  };
+  const earlier = showsEarlierRun(thread, runs);
+  const owed = !earlier || completedAt >= runs.firstSeenAt;
+  runs.end = { key, owed };
+  // A fresh end of a run never seen working is that run's own end, not an earlier run shown again.
+  if (earlier && owed && thread.latestRunId != null) runs.workingRunId = thread.latestRunId;
 }
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
