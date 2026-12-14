@@ -80,13 +80,16 @@ jobs:
           }
 
       - name: Build Windows desktop installer
-        shell: bash
+        shell: pwsh
+        env:
+          BUILD_ARCH: ${{ inputs.arch || 'x64' }}
         run: |
-          node scripts/build-desktop-artifact.ts \
-            --platform win \
-            --target nsis \
-            --arch "${{ inputs.arch || 'x64' }}" \
-            --verbose
+          $ErrorActionPreference = 'Stop'
+          $vpBin = Join-Path $env:USERPROFILE '.vite-plus\bin'
+          if (Test-Path $vpBin) {
+            $env:PATH = "$vpBin;$env:PATH"
+          }
+          node scripts/build-desktop-artifact.ts --platform win --target nsis --arch $env:BUILD_ARCH --verbose
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
