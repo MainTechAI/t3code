@@ -5,6 +5,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
@@ -15,6 +16,7 @@ import {
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
+  withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
 import {
   isJsonToolText,
@@ -444,7 +446,10 @@ const UserMessage = memo(function UserMessage(props: {
       ? message.projectedItem.item.modelSwitch
       : undefined;
   const presentation = resolveUserMessagePresentation(message);
-  const body = splitUserMessageFileQuotes(presentation.text, message.context?.records);
+  const body = splitUserMessageFileQuotes(
+    withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
+    message.context?.records,
+  );
   const citations = collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
@@ -474,6 +479,12 @@ const UserMessage = memo(function UserMessage(props: {
       : // A referenced file reads as a plain label in the text, so its card stays to open it.
         attachments.filter((attachment) => !(standaloneMedia && isMediaAttachment(attachment)));
   const bubbleImages = bubbleAttachments.filter(isImageAttachment);
+  const voiceOnly =
+    standaloneMedia &&
+    !body.text.trim() &&
+    body.quotes.length === 0 &&
+    bubbleAttachments.length > 0 &&
+    bubbleAttachments.every((attachment) => voiceMessageDuration(attachment) !== null);
   return (
     <View>
       {modelSwitch ? (
@@ -512,7 +523,10 @@ const UserMessage = memo(function UserMessage(props: {
           bubbleAttachments.length > 0 ||
           citations.length > 0 ||
           body.quotes.length > 0) ? (
-          <View layout={USER_BUBBLE_LAYOUT} style={styles.userBubble}>
+          <View
+            layout={voiceOnly ? { gap: 8 } : USER_BUBBLE_LAYOUT}
+            style={voiceOnly ? undefined : styles.userBubble}
+          >
             {presentation.attribution === "guest" ? <GuestBubbleTint /> : null}
             {citations.length > 0 ? (
               <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
