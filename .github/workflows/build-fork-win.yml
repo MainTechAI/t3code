@@ -91,6 +91,19 @@ jobs:
           }
           node scripts/build-desktop-artifact.ts --platform win --target nsis --arch $env:BUILD_ARCH --verbose
 
+      - name: Verify installer and record its source revision
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath release -Filter '*.exe' -File)
+          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) { throw 'Expected one non-empty installer' }
+          $installer = $installers[0]
+          $blockmap = Get-Item -LiteralPath "$($installer.FullName).blockmap" -ErrorAction Stop
+          if ($blockmap.Length -eq 0) { throw 'Empty update blockmap' }
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($installer.Name)" | Set-Content release/SHA256SUMS -Encoding ascii
+          $env:GITHUB_SHA | Set-Content release/revision.txt -Encoding ascii
+          "Built $($installer.Name) from $env:GITHUB_SHA (SHA256 $digest)" >> $env:GITHUB_STEP_SUMMARY
+
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -98,6 +111,7 @@ jobs:
           path: |
             release/*.exe
             release/*.blockmap
-            release/*.yml
+            release/SHA256SUMS
+            release/revision.txt
           if-no-files-found: error
           retention-days: 14
