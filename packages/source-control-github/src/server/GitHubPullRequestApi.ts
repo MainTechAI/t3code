@@ -67,6 +67,7 @@ import {
   PullRequestActionState,
   PullRequestActionStateEnterprise,
   PullRequestCore,
+  PullRequestCheckContexts,
   PullRequestCoreEnterprise,
   PullRequestReadsGraphQLGroup,
   type PullRequestMergeRules,
@@ -369,15 +370,26 @@ const isGitHubServerError = (error: unknown): boolean =>
 const isMissingPullRef = ({ path, type }: GraphQLClientError.GraphQLError): boolean =>
   type === "NOT_FOUND" && path?.join(".") === "repository.pullRequest.baseRef.compare";
 
+const isDeniedCheck = ({ path, type }: GraphQLClientError.GraphQLError) =>
+  type === "FORBIDDEN" &&
+  path?.length === 10 &&
+  path.slice(0, 5).join(".") === "repository.pullRequest.commits.nodes.0" &&
+  path.slice(5, 9).join(".") === "commit.statusCheckRollup.contexts.nodes" &&
+  typeof path[9] === "number" &&
+  Number.isInteger(path[9]) &&
+  path[9] >= 0;
+
 const isRefusedRequestedReviewersOnly = (error: unknown): boolean =>
   isGraphQlClientError(error) &&
   error.reason._tag === "ResponseError" &&
   error.reason.status === 200 &&
-  // A missing pull ref can come along; the retried read tolerates it.
+  error.reason.errors.some((item) => item.path?.[2] === "reviewRequests") &&
+  // Check visibility and missing pull refs may also be reported on the retry.
   error.reason.errors.every((graphQlError) => {
     const { path, type } = graphQlError;
     return (
       isMissingPullRef(graphQlError) ||
+      isDeniedCheck(graphQlError) ||
       (type === "FORBIDDEN" &&
         path?.length === 6 &&
         path[0] === "repository" &&
@@ -391,24 +403,25 @@ const isRefusedRequestedReviewersOnly = (error: unknown): boolean =>
     );
   });
 
-const isMissingPullRefOnly = <E>(
+const isPartialPullRequestRead = <E>(
   error: E,
 ): error is E &
   GraphQLClientError.GraphQLClientError & { readonly reason: GraphQLClientError.ResponseError } =>
   isGraphQlClientError(error) &&
   error.reason._tag === "ResponseError" &&
   error.reason.status === 200 &&
-  error.reason.errors.every(isMissingPullRef);
+  error.reason.errors.every((item) => isMissingPullRef(item) || isDeniedCheck(item));
 
 /**
  * GitHub can lack `refs/pull/<number>/head` for a pull request it otherwise answers, and then
- * fails only the comparison against it. The rest of that answer stands, its comparison unknown.
+ * fails only the comparison. A token can also be denied individual check nodes. Decode
+ * the remaining fields and surface null check slots as unavailable in the rollup.
  */
-const toleratingMissingPullRef =
+const toleratingPartialPullRequest =
   <A, R2>(decode: (data: unknown) => Effect.Effect<A, Schema.SchemaError, R2>) =>
   <E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
-      Effect.catchIf(isMissingPullRefOnly, (error) =>
+      Effect.catchIf(isPartialPullRequestRead, (error) =>
         decode(error.reason.data).pipe(Effect.mapError(() => error)),
       ),
     );
@@ -1660,7 +1673,10 @@ export const make = Effect.gen(function* () {
           required: asksRequired(input.host),
           after,
         })
-        .pipe(graphql(target));
+        .pipe(
+          toleratingPartialPullRequest(Schema.decodeUnknownEffect(PullRequestCheckContexts.result)),
+          graphql(target),
+        );
       const next = toPullRequestCheckContextsPage(result);
       if (next === null || next.headSha !== first.headSha) {
         return yield* readError(
@@ -1774,10 +1790,10 @@ export const make = Effect.gen(function* () {
       return githubDotCom
         ? client
             .PullRequestCore({ ...variables, branchRules: true })
-            .pipe(toleratingMissingPullRef(decodePullRequestCore))
+            .pipe(toleratingPartialPullRequest(decodePullRequestCore))
         : client
             .PullRequestCoreEnterprise(variables)
-            .pipe(toleratingMissingPullRef(decodePullRequestCoreEnterprise));
+            .pipe(toleratingPartialPullRequest(decodePullRequestCoreEnterprise));
     };
     return SourceControlRateLimit.Interactive.pipe(
       Effect.flatMap((allowReserve) =>
@@ -3119,10 +3135,10 @@ export const make = Effect.gen(function* () {
                   ...variables,
                   branchRules: action === "merge" || action === "enable-auto-merge",
                 })
-                .pipe(toleratingMissingPullRef(decodePullRequestActionState))
+                .pipe(toleratingPartialPullRequest(decodePullRequestActionState))
             : client
                 .PullRequestActionStateEnterprise(variables)
-                .pipe(toleratingMissingPullRef(decodePullRequestActionStateEnterprise));
+                .pipe(toleratingPartialPullRequest(decodePullRequestActionStateEnterprise));
         const repository = yield* read.pipe(
           graphql({ ...target, allowReserve: true }),
           Effect.map((result: PullRequestActionState.Result) => result.repository),
