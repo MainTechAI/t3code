@@ -1201,7 +1201,7 @@ export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullReq
               ],
       ),
       labels: nodesOf(pr.labels),
-      statusCheckRollup: toCheckContexts(nodesOf(contexts)),
+      statusCheckRollup: toCheckContexts(contexts?.nodes ?? []),
     }),
     headRepositoryNameWithOwner: trimmed(pr.headRepository?.nameWithOwner),
     maintainerCanModify: pr.maintainerCanModify,
@@ -1362,8 +1362,11 @@ export function toPullRequestCommitStats(result: PullRequestCommitStats.Result) 
 /** A check context as the rollup reports it; opaque outside this module. */
 export type GitHubCheckContext = CheckFields;
 
-function toCheckContexts(nodes: ReadonlyArray<CheckContext>): ReadonlyArray<GitHubCheckContext> {
-  return nodes.map((check) =>
+function toCheckContexts(
+  nodes: ReadonlyArray<CheckContext | null>,
+): ReadonlyArray<GitHubCheckContext> {
+  const visible = nodes.filter((check) => check !== null);
+  const checks: GitHubCheckContext[] = visible.map((check) =>
     check.__typename === "CheckRun"
       ? {
           ...check,
@@ -1372,6 +1375,14 @@ function toCheckContexts(nodes: ReadonlyArray<CheckContext>): ReadonlyArray<GitH
         }
       : check,
   );
+  if (visible.length !== nodes.length) {
+    checks.push({
+      name: "Some checks are unavailable",
+      description: "Open the pull request on GitHub to review checks this connection cannot read.",
+      conclusion: "ACTION_REQUIRED",
+    });
+  }
+  return checks;
 }
 
 export function toPullRequestCheckContextsPage(result: PullRequestCheckContexts.Result): {
@@ -1384,7 +1395,7 @@ export function toPullRequestCheckContextsPage(result: PullRequestCheckContexts.
   const contexts = nodesOf(pr.commits)[0]?.commit.statusCheckRollup?.contexts;
   return {
     headSha: pr.headRefOid,
-    contexts: toCheckContexts(nodesOf(contexts)),
+    contexts: toCheckContexts(contexts?.nodes ?? []),
     nextCursor: nextCursorOf(contexts?.pageInfo),
   };
 }
