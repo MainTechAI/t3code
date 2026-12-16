@@ -97,7 +97,7 @@ function isWindowsStylePath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
 }
 
-export function normalizeWorkspacePath(raw: string): string {
+function normalizeWorkspacePath(raw: string): string {
   const trimmed = raw.trim().replaceAll("\\", "/").replace(/\/+$/, "");
   if (trimmed === "") return "";
   if (/^[A-Za-z]:/.test(trimmed)) {
@@ -124,7 +124,7 @@ function collapseDotSegments(value: string): string {
   return out.join("/");
 }
 
-export function normalizeScopePath(raw: string, workspacePath: string): string {
+function normalizeScopePath(raw: string, workspacePath: string): string {
   const trimmed = raw.trim();
   if (trimmed === "") return "";
   const slashNormalized = trimmed.replaceAll("\\", "/");
@@ -198,7 +198,7 @@ function staticPrefix(pattern: string): string {
   return slashIndex === -1 ? "" : pattern.slice(0, slashIndex);
 }
 
-export function scopePatternMatchesPath(
+function scopePatternMatchesPath(
   pattern: string,
   targetPath: string,
   caseInsensitive = false,
@@ -223,11 +223,7 @@ export function scopePatternMatchesPath(
   return false;
 }
 
-export function scopePatternsOverlap(
-  leftRaw: string,
-  rightRaw: string,
-  caseInsensitive = false,
-): boolean {
+function scopePatternsOverlap(leftRaw: string, rightRaw: string, caseInsensitive = false): boolean {
   if (leftRaw === "" || rightRaw === "") return false;
   if (
     scopePatternMatchesPath(leftRaw, rightRaw, caseInsensitive) ||
