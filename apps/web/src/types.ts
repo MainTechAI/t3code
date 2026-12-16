@@ -68,6 +68,10 @@ export function isFileAttachment(attachment: ChatAttachment): attachment is Chat
   return attachment.type === "file" && !isImageAttachment(attachment);
 }
 
+export function isRoundVideoNote(name: string) {
+  return /^round-note-\d{8}-\d{6}\.(webm|mp4)$/i.test(name);
+}
+
 export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
   return videoMimeType(attachment) !== null;
 }

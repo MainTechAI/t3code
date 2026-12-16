@@ -20964,11 +20964,6 @@
   "be6a57ded10d35ea": "Aufnahme vom ausgewählten Mikrofon fehlgeschlagen.",
   "ad68c7f774568ffb": "Vom ausgewählten Mikrofon wurde kein Audio aufgezeichnet.",
   "25442db344489aed": "Sprachnotiz aufnehmen",
-  "45d7466fa184050d": "Sprachnotiz aufnehmen",
-  "06bd7c92cef41796": "Sprachnotiz wird gestartet…",
-  "14e7227fbed00c72": "Stoppen und Sprachnotiz anhängen",
-  "c04c88d504d5b798": "Sprachnotiz verwerfen",
-  "45e2d39c05af003a": "Sprachnotiz-Fehler ausblenden",
   "988a346efc49d870": "Spracheingabe und Sprachnotizen verwenden das erste verbundene Mikrofon in dieser Liste.",
   "6b881c141776e1a9": "Tastenkürzel zum Diktieren",
   "e8cf331376ab432d": "Modus des Tastenkürzels zum Diktieren",
@@ -23582,5 +23577,10 @@
   "845d68c08caa3eee": "Die ausgewählten Ziele verwenden unterschiedliche Modi für Dateibereichszusagen.",
   "71b9f8a6cf0739a7": "Dateibereichszusagen für Threads auf Standard zurücksetzen",
   "cc54c1abf6283a24": "parallele threads umgebung kontext geschwister aktive agenten koordination",
-  "14a64c1422eaf2d9": "dateibereich zusage borrow sperre rust lesen schreiben konflikt parallele threads"
+  "14a64c1422eaf2d9": "dateibereich zusage borrow sperre rust lesen schreiben konflikt parallele threads",
+  "74504ef7f9ec4a88": "Kamera oder Mikrofon getrennt.",
+  "842b502ad34da7c8": "Erlaube den Zugriff auf Kamera und Mikrofon, um Videos aufzunehmen.",
+  "19f6bd7bf0f12e50": "Aufnahme beenden und anhängen",
+  "28d866b8956ddc46": "Sprachnachricht aufnehmen",
+  "485e99f8f2894afe": "Videonachricht aufnehmen"
 }

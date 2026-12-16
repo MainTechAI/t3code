@@ -22423,11 +22423,6 @@
   "be6a57ded10d35ea": "Nie udało się nagrać dźwięku z wybranego mikrofonu.",
   "ad68c7f774568ffb": "Nie zarejestrowano dźwięku z wybranego mikrofonu.",
   "25442db344489aed": "Nagraj notatkę głosową",
-  "45d7466fa184050d": "Nagraj notatkę głosową",
-  "06bd7c92cef41796": "Uruchamianie notatki głosowej…",
-  "14e7227fbed00c72": "Zatrzymaj i dołącz notatkę głosową",
-  "c04c88d504d5b798": "Odrzuć notatkę głosową",
-  "45e2d39c05af003a": "Zamknij błąd notatki głosowej",
   "988a346efc49d870": "Dyktowanie i notatki głosowe używają pierwszego podłączonego mikrofonu z tej listy.",
   "6b881c141776e1a9": "Skrót dyktowania",
   "e8cf331376ab432d": "Tryb skrótu dyktowania",
@@ -25196,5 +25191,10 @@
   "845d68c08caa3eee": "Wybrane cele używają różnych trybów deklaracji zakresu plików.",
   "71b9f8a6cf0739a7": "Przywróć domyślne ustawienie deklaracji zakresu plików wątków",
   "cc54c1abf6283a24": "rownolegle watki otoczenie kontekst aktywni agenci koordynacja",
-  "14a64c1422eaf2d9": "zakres plikow deklaracja blokada rust odczyt zapis konflikt rownolegle watki"
+  "14a64c1422eaf2d9": "zakres plikow deklaracja blokada rust odczyt zapis konflikt rownolegle watki",
+  "74504ef7f9ec4a88": "Odłączono kamerę lub mikrofon.",
+  "842b502ad34da7c8": "Zezwól na dostęp do kamery i mikrofonu, aby nagrać wideo.",
+  "19f6bd7bf0f12e50": "Zatrzymaj i dołącz nagranie",
+  "28d866b8956ddc46": "Nagraj wiadomość głosową",
+  "485e99f8f2894afe": "Nagraj wiadomość wideo"
 }

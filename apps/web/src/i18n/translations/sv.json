@@ -20780,11 +20780,6 @@
   "be6a57ded10d35ea": "Det gick inte att spela in från den valda mikrofonen.",
   "ad68c7f774568ffb": "Inget ljud fångades upp från den valda mikrofonen.",
   "25442db344489aed": "Spela in röstanteckning",
-  "45d7466fa184050d": "Spela in röstanteckning",
-  "06bd7c92cef41796": "Startar röstanteckning…",
-  "14e7227fbed00c72": "Stoppa och bifoga röstanteckning",
-  "c04c88d504d5b798": "Kassera röstanteckning",
-  "45e2d39c05af003a": "Stäng fel för röstanteckning",
   "988a346efc49d870": "Röstinmatning och röstanteckningar använder den första anslutna mikrofonen i listan.",
   "6b881c141776e1a9": "Kortkommando för diktering",
   "e8cf331376ab432d": "Läge för dikteringskortkommando",
@@ -23345,5 +23340,10 @@
   "845d68c08caa3eee": "De valda målen använder olika lägen för filomfångslöften.",
   "71b9f8a6cf0739a7": "Återställ filomfångslöften för trådar till standard",
   "cc54c1abf6283a24": "parallella tradar omgivning kontext aktiva agenter koordinering",
-  "14a64c1422eaf2d9": "filomfang lofte las rust lasning skrivning konflikt parallella tradar"
+  "14a64c1422eaf2d9": "filomfang lofte las rust lasning skrivning konflikt parallella tradar",
+  "74504ef7f9ec4a88": "Kameran eller mikrofonen kopplades från.",
+  "842b502ad34da7c8": "Tillåt åtkomst till kameran och mikrofonen för att spela in video.",
+  "19f6bd7bf0f12e50": "Stoppa och bifoga inspelningen",
+  "28d866b8956ddc46": "Spela in röstmeddelande",
+  "485e99f8f2894afe": "Spela in videomeddelande"
 }
