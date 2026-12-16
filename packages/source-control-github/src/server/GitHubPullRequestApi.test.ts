@@ -3090,6 +3090,64 @@ layer("GitHubPullRequestApi.layer", (it) => {
       }),
   );
 
+  it.effect("keeps a readable PR without marking a partially hidden check rollup green", () =>
+    Effect.gen(function* () {
+      const response = coreResponse({
+        commits: {
+          nodes: [
+            {
+              commit: {
+                statusCheckRollup: {
+                  contexts: {
+                    nodes: [null, checkRun({ name: "visible", conclusion: "SUCCESS" })],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      });
+      const denial = {
+        type: "FORBIDDEN",
+        message: "Resource not accessible by personal access token",
+        path: [
+          "repository",
+          "pullRequest",
+          "commits",
+          "nodes",
+          0,
+          "commit",
+          "statusCheckRollup",
+          "contexts",
+          "nodes",
+          0,
+        ],
+      };
+      mockedExecute.mockReturnValueOnce(
+        Effect.succeed(output(encodeJson({ ...response, errors: [denial] }))),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const detail = yield* cli.getPullRequestDetail(pullRequestInput);
+      expect(detail.checksState).toBe("pending");
+      expect(detail.checks.map((check) => check.status).sort()).toEqual([
+        "action-required",
+        "success",
+      ]);
+      mockedExecute.mockReturnValueOnce(
+        Effect.succeed(
+          output(
+            encodeJson({
+              ...response,
+              errors: [denial, { ...denial, path: ["repository", "pullRequest", "headRefOid"] }],
+            }),
+          ),
+        ),
+      );
+      yield* Effect.flip(cli.getPullRequestDetail(pullRequestInput));
+    }),
+  );
+
   it.effect.each([false, true])(
     "continues after the core check page without reading it twice (reviewer refusal: %s)",
     (refused) =>
