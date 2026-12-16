@@ -83,7 +83,7 @@ import {
 
 export const ThreadFileScopeMode = Schema.Literals(["auto-approve", "require-approval", "off"]);
 export type ThreadFileScopeMode = typeof ThreadFileScopeMode.Type;
-export const DEFAULT_THREAD_FILE_SCOPE_MODE: ThreadFileScopeMode = "auto-approve";
+const DEFAULT_THREAD_FILE_SCOPE_MODE: ThreadFileScopeMode = "auto-approve";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
