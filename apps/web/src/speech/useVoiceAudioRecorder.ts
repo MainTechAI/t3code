@@ -205,6 +205,25 @@ export function useVoiceAudioRecorder(input: {
         return;
       }
       current.stream = stream;
+      // The microphone can end while the camera permission prompt is still open.
+      const disconnected = () => {
+        if (captureRef.current !== current || current.discarded) return;
+        cancel();
+        setError(
+          mode === "video"
+            ? m(msg("Camera or microphone disconnected."))
+            : m(msg("The microphone disconnected.")),
+        );
+      };
+      const watchDevice = (track: MediaStreamTrack | undefined): track is MediaStreamTrack => {
+        if (!track || track.readyState === "ended") {
+          disconnected();
+          return false;
+        }
+        track.addEventListener("ended", disconnected, { once: true });
+        return true;
+      };
+      if (!watchDevice(stream.getAudioTracks()[0])) return;
       if (mode === "video") {
         const camera = await navigator.mediaDevices.getUserMedia({
           video: {
@@ -225,19 +244,11 @@ export function useVoiceAudioRecorder(input: {
         source.playsInline = true;
         let frame = 0;
         current.closeCamera = () => {
-          source.cancelVideoFrameCallback(frame);
+          if (frame) source.cancelVideoFrameCallback(frame);
           source.srcObject = null;
           camera.getTracks().forEach((track) => track.stop());
         };
-        camera.getVideoTracks()[0]?.addEventListener(
-          "ended",
-          () => {
-            if (captureRef.current !== current) return;
-            cancel();
-            setError(m(msg("Camera or microphone disconnected.")));
-          },
-          { once: true },
-        );
+        if (!watchDevice(camera.getVideoTracks()[0])) return;
         source.srcObject = camera;
         await source.play();
         if (captureRef.current !== current) return;
@@ -255,7 +266,8 @@ export function useVoiceAudioRecorder(input: {
           frame = source.requestVideoFrameCallback(draw);
         };
         const [track] = canvas.captureStream(24).getVideoTracks();
-        stream.addTrack(track!);
+        if (!watchDevice(track)) return;
+        stream.addTrack(track);
         draw();
       }
       setStream(stream);
@@ -269,22 +281,6 @@ export function useVoiceAudioRecorder(input: {
         ...(mode === "video" ? { videoBitsPerSecond: 1_000_000 } : {}),
       });
       current.recorder = recorder;
-
-      for (const track of stream.getTracks()) {
-        track.addEventListener(
-          "ended",
-          () => {
-            if (captureRef.current !== current || current.discarded) return;
-            cancel();
-            setError(
-              mode === "video"
-                ? m(msg("Camera or microphone disconnected."))
-                : m(msg("The microphone disconnected.")),
-            );
-          },
-          { once: true },
-        );
-      }
 
       recorder.addEventListener("dataavailable", ({ data }) => {
         if (captureRef.current === current && !current.discarded && data.size > 0) {
