@@ -88,3 +88,41 @@ it("records with Chromium, releases both devices, and drops captures on draft ch
     await context.close();
   }
 });
+
+it("releases a late camera grant if the microphone disconnected during the prompt", async () => {
+  const audio = new AudioContext();
+  const microphone = audio.createMediaStreamDestination().stream;
+  const camera = document.createElement("canvas").captureStream(24);
+  const grant = Promise.withResolvers<MediaStream>();
+  const media = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockResolvedValueOnce(microphone)
+    .mockImplementationOnce(() => grant.promise);
+  const recorded = vi.fn();
+  function Probe() {
+    const recorder = useVoiceAudioRecorder({ owner: "draft", onRecorded: recorded });
+    return (
+      <button type="button" onClick={() => void recorder.start("video")}>
+        {recorder.error ?? recorder.phase}
+      </button>
+    );
+  }
+  try {
+    await using screen = await render(<Probe />);
+    const button = screen.getByRole("button");
+    await button.click();
+    await vi.waitFor(() => expect(media).toHaveBeenCalledTimes(2));
+    const [mic] = microphone.getAudioTracks();
+    mic!.stop();
+    mic!.dispatchEvent(new Event("ended"));
+    grant.resolve(camera);
+    await expect.element(button).toHaveTextContent("Camera or microphone disconnected.");
+    await vi.waitFor(() => expect(camera.getVideoTracks()[0]?.readyState).toBe("ended"));
+    expect(recorded).not.toHaveBeenCalled();
+  } finally {
+    grant.resolve(camera);
+    media.mockRestore();
+    for (const track of [...microphone.getTracks(), ...camera.getTracks()]) track.stop();
+    await audio.close();
+  }
+});
