@@ -2676,6 +2676,8 @@
   "ec64197f38b8217c": "Concluída",
   "f2d69af8bb8ab95f": "Parada",
   "942cf8575f9f220f": "Pulada",
+  "7be2ab9542691991": ["Canceladas: ", ["cancelled"]],
+  "87588602c02cd502": "Algumas verificações estão indisponíveis",
   "f00677a25c67c859": "Cancelada",
   "ad45a833487361a1": ["Pergunta: ", ["question"], " e mais ", ["more"]],
   "afbd60f79b703561": ["Pergunta: ", ["question"]],

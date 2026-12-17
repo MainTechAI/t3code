@@ -2691,6 +2691,8 @@
   "ec64197f38b8217c": "Terminée",
   "f2d69af8bb8ab95f": "Arrêtée",
   "942cf8575f9f220f": "Ignorée",
+  "7be2ab9542691991": ["Annulées : ", ["cancelled"]],
+  "87588602c02cd502": "Certaines vérifications sont indisponibles",
   "f00677a25c67c859": "Annulée",
   "ad45a833487361a1": ["Demande : ", ["question"], " et ", ["more"], " de plus"],
   "afbd60f79b703561": ["Demande : ", ["question"]],
