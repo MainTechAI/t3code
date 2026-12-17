@@ -11,6 +11,100 @@ const MAIN_CHECKOUT = "C:\\Users\\dev\\repo";
 const WORKTREE_B = "C:\\Users\\dev\\repo-wt-b";
 
 describe("ThreadFileScopeService", () => {
+  it.effect("keeps checkout-wide promises local and resolves aliases before matching", () =>
+    Effect.gen(function* () {
+      const service = yield* ThreadFileScopeService.ThreadFileScopeService;
+      for (const workspacePath of [MAIN_CHECKOUT, "/home/dev/repo", "//server/share/repo"]) {
+        const scope = {
+          threadId: THREAD_A,
+          projectId: PROJECT_ID,
+          workspacePath,
+          title: "Workspace",
+          branch: "main",
+          mode: "auto-approve" as const,
+          replace: true,
+        };
+        const access = (path: string) =>
+          service.checkToolAccess({
+            threadId: THREAD_A,
+            workspacePath,
+            mode: scope.mode,
+            kind: "write",
+            targetPaths: [path],
+          });
+        yield* service.declareScope({ ...scope, writePaths: ["**/*"] });
+        assert.isTrue((yield* access("src/../file.ts")).allowed);
+        for (const path of [
+          "../other/file.ts",
+          workspacePath + "/../other/file.ts",
+          "/tmp/file.ts",
+          "D:/other/file.ts",
+        ]) {
+          assert.isFalse((yield* access(path)).allowed, path);
+        }
+        const other = yield* service.checkToolAccess({
+          threadId: THREAD_A,
+          workspacePath: WORKTREE_B,
+          mode: scope.mode,
+          kind: "write",
+          targetPaths: ["file.ts"],
+        });
+        assert.isFalse(other.allowed);
+        yield* service.declareScope({ ...scope, writePaths: ["src/file.ts"] });
+        assert.isTrue((yield* access(workspacePath + "/../repo/src/file.ts")).allowed);
+        assert.isTrue((yield* access(workspacePath + "/./src/file.ts")).allowed);
+        if (workspacePath.startsWith("//")) {
+          assert.isTrue((yield* access("//SERVER/SHARE/REPO/SRC/file.ts")).allowed);
+        }
+        // Explicitly declared files outside the checkout remain usable.
+        yield* service.declareScope({ ...scope, readPaths: ["../shared/licence.txt"] });
+        const external = yield* service.checkToolAccess({
+          threadId: THREAD_A,
+          workspacePath,
+          mode: scope.mode,
+          kind: "read",
+          targetPaths: [workspacePath + "/../shared/licence.txt"],
+        });
+        assert.isTrue(external.allowed);
+      }
+    }).pipe(Effect.provide(ThreadFileScopeService.layer)),
+  );
+
+  it.effect(
+    "keeps explicit external files separate and leaves old promises in the previous checkout",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ThreadFileScopeService.ThreadFileScopeService;
+        const scope = {
+          projectId: PROJECT_ID,
+          workspacePath: MAIN_CHECKOUT,
+          title: "Work",
+          branch: "main",
+          mode: "auto-approve" as const,
+        };
+        yield* service.declareScope({ ...scope, threadId: THREAD_A, writePaths: ["**/*"] });
+        const shared = yield* service.declareScope({
+          ...scope,
+          threadId: THREAD_B,
+          readPaths: ["../shared/licence.txt"],
+        });
+        assert.strictEqual(shared.status, "approved");
+        const conflict = yield* service.declareScope({
+          ...scope,
+          threadId: THREAD_A,
+          writePaths: ["C:/Users/dev/shared/./licence.txt"],
+        });
+        assert.strictEqual(conflict.status, "conflict");
+        const moved = yield* service.declareScope({
+          ...scope,
+          threadId: THREAD_A,
+          workspacePath: WORKTREE_B,
+          writePaths: ["docs/"],
+        });
+        assert.deepStrictEqual(moved.scope?.writePaths, ["docs"]);
+      }).pipe(Effect.provide(ThreadFileScopeService.layer)),
+  );
+
   it.effect("allows concurrent shared read promises (& + &) on the same checkout", () =>
     Effect.gen(function* () {
       const service = yield* ThreadFileScopeService.ThreadFileScopeService;
