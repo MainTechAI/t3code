@@ -337,14 +337,15 @@ export function describePullRequestChecks(
   resolve: MessageResolver = m,
 ): string {
   if (checks.length === 0) return resolve(msg("No checks reported"));
-  const failed = checks.filter(
-    (check) => check.status === "failure" || check.status === "cancelled",
-  ).length;
+  const failed = checks.filter((check) => check.status === "failure").length;
+  const cancelled = checks.filter((check) => check.status === "cancelled").length;
   const pending = checks.filter((check) => check.status === "pending").length;
-  const actionRequired = checks.filter((check) => check.status === "action-required").length;
+  const actionRequired = checks.filter(
+    (check) => check.status === "action-required" && !check.placeholder,
+  ).length;
   const passed = checks.filter((check) => check.status === "success").length;
   const parts: string[] = [];
-  const total = checks.length;
+  const total = checks.filter((check) => !check.placeholder).length;
   if (pending > 0) parts.push(resolve(msg`${{ pending }} of ${{ total }} running`));
   if (actionRequired > 0) {
     parts.push(resolve(msg`${{ actionRequired }} of ${{ total }} awaiting action`));
@@ -356,6 +357,8 @@ export function describePullRequestChecks(
         : resolve(msg`${{ failed }} of ${{ total }} failing`),
     );
   }
+  if (cancelled > 0) parts.push(resolve(msg`${{ cancelled }} cancelled`));
+  if (total < checks.length) parts.push(resolve(msg("Some checks are unavailable")));
   if (parts.length === 0) {
     return passed === total
       ? resolve(msg("All checks passed"))

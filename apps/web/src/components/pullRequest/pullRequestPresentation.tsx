@@ -635,7 +635,7 @@ export function pullRequestChecksCountLabel(
 ): string | null {
   const count = (statuses: ReadonlyArray<PullRequestCheckStatus>) =>
     checks.filter((check) => statuses.includes(check.status)).length;
-  const failed = count(["failure", "cancelled"]);
+  const failed = count(["failure"]);
   if (failed > 0) {
     return resolve(
       msg`${plural(
@@ -647,6 +647,9 @@ export function pullRequestChecksCountLabel(
       )}`,
     );
   }
+  const cancelled = count(["cancelled"]);
+  if (cancelled > 0) return resolve(msg`${{ cancelled }} cancelled`);
+  if (checks.some((check) => check.placeholder)) return resolve(msg("Some checks are unavailable"));
   const awaitingAction = count(["action-required"]);
   if (awaitingAction > 0) {
     return resolve(
@@ -682,12 +685,14 @@ export function summarizePullRequestChecks(
   const actionRequired = checks.filter((check) => check.status === "action-required");
   const workflowApprovalRequired = actionRequired.filter(isWorkflowApprovalCheck).length;
   const otherActionRequired = actionRequired.length - workflowApprovalRequired;
-  const failed = checks.filter(
-    (check) => check.status === "failure" || check.status === "cancelled",
-  ).length;
+  const failed = checks.filter((check) => check.status === "failure").length;
+  const cancelled = checks.filter((check) => check.status === "cancelled").length;
   const pending = checks.filter((check) => check.status === "pending").length;
   const passed = checks.filter((check) => check.status === "success").length;
-  if (failed > 0) return resolve(msg`${{ failed }} of ${{ total: checks.length }} failing`);
+  const total = checks.filter((check) => !check.placeholder).length;
+  if (failed > 0) return resolve(msg`${{ failed }} of ${{ total }} failing`);
+  if (cancelled > 0) return resolve(msg`${{ cancelled }} cancelled`);
+  if (total < checks.length) return resolve(msg("Some checks are unavailable"));
   if (workflowApprovalRequired > 0 && otherActionRequired > 0) {
     return resolve(
       msg`${plural(

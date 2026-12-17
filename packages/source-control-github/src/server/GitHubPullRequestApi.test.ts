@@ -3090,46 +3090,56 @@ layer("GitHubPullRequestApi.layer", (it) => {
       }),
   );
 
-  it.effect("keeps a readable PR without marking a partially hidden check rollup green", () =>
-    Effect.gen(function* () {
-      const response = coreResponse({
-        commits: {
-          nodes: [
-            {
-              commit: {
-                statusCheckRollup: {
-                  contexts: {
-                    nodes: [null, checkRun({ name: "visible", conclusion: "SUCCESS" })],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                  },
+  const responseWithChecks = (nodes: ReadonlyArray<ReturnType<typeof checkRun> | null>) =>
+    coreResponse({
+      commits: {
+        nodes: [
+          {
+            commit: {
+              statusCheckRollup: {
+                contexts: {
+                  nodes,
+                  pageInfo: { hasNextPage: false, endCursor: null },
                 },
               },
             },
-          ],
-        },
-      });
-      const denial = {
-        type: "FORBIDDEN",
-        message: "Resource not accessible by personal access token",
-        path: [
-          "repository",
-          "pullRequest",
-          "commits",
-          "nodes",
-          0,
-          "commit",
-          "statusCheckRollup",
-          "contexts",
-          "nodes",
-          0,
+          },
         ],
-      };
+      },
+    });
+  const deniedCheck = (index: number) => ({
+    type: "FORBIDDEN",
+    message: "Resource not accessible by personal access token",
+    path: [
+      "repository",
+      "pullRequest",
+      "commits",
+      "nodes",
+      0,
+      "commit",
+      "statusCheckRollup",
+      "contexts",
+      "nodes",
+      index,
+    ],
+  });
+
+  it.effect("keeps a readable PR without marking a partially hidden check rollup green", () =>
+    Effect.gen(function* () {
+      const response = responseWithChecks([
+        null,
+        checkRun({ name: "visible", conclusion: "SUCCESS" }),
+      ]);
+      const denial = deniedCheck(0);
       mockedExecute.mockReturnValueOnce(
         Effect.succeed(output(encodeJson({ ...response, errors: [denial] }))),
       );
       const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
       const detail = yield* cli.getPullRequestDetail(pullRequestInput);
       expect(detail.checksState).toBe("pending");
+      expect(detail.checks.filter((check) => check.placeholder)).toMatchObject([
+        { status: "action-required" },
+      ]);
       expect(detail.checks.map((check) => check.status).sort()).toEqual([
         "action-required",
         "success",
@@ -3145,6 +3155,31 @@ layer("GitHubPullRequestApi.layer", (it) => {
         ),
       );
       yield* Effect.flip(cli.getPullRequestDetail(pullRequestInput));
+    }),
+  );
+
+  it.effect("keeps the reviewed merge head when GitHub hides every check", () =>
+    Effect.gen(function* () {
+      route(
+        [
+          "query PullRequestCore",
+          { ...responseWithChecks([null, null]), errors: [deniedCheck(0), deniedCheck(1)] },
+        ],
+        ["query PullRequestActionState", actionState({ mergeStateStatus: "CLEAN" })],
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const detail = yield* cli.getPullRequestDetail(pullRequestInput);
+      expect(detail.checks).toMatchObject([{ placeholder: true, status: "action-required" }]);
+      expect(detail.checksState).toBe("pending");
+      yield* cli.runPullRequestAction({
+        ...pullRequestInput,
+        action: "merge",
+        mergeMethod: "merge",
+        expectedHeadSha: detail.headSha!,
+      });
+      expect(variablesOf("mergePullRequest(")).toEqual([
+        { input: { pullRequestId: "PR_7", mergeMethod: "MERGE", expectedHeadOid: "abc123" } },
+      ]);
     }),
   );
 

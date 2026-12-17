@@ -145,6 +145,7 @@ interface WorkflowRunFields {
 
 /** Check runs use status/conclusion; commit statuses use a single state. */
 interface CheckFields {
+  readonly placeholder?: true;
   readonly name?: string | null | undefined;
   readonly context?: string | null | undefined;
   readonly status?: string | null | undefined;
@@ -712,6 +713,7 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
           status,
           description: trimmed(check.description),
           url: trimmed(check.detailsUrl) ?? trimmed(check.targetUrl),
+          ...(check.placeholder ? { placeholder: true } : {}),
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
         },
         workflowName: trimmed(check.workflowName),
@@ -1378,6 +1380,7 @@ function toCheckContexts(
   if (visible.length !== nodes.length) {
     checks.push({
       name: "Some checks are unavailable",
+      placeholder: true,
       description: "Open the pull request on GitHub to review checks this connection cannot read.",
       conclusion: "ACTION_REQUIRED",
     });

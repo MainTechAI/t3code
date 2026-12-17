@@ -21,6 +21,7 @@ import {
 } from "~/lib/composerContextRecords";
 
 import {
+  describePullRequestChecks,
   buildAddSelectionToAgentHandoff,
   resolveThreadPanelPullRequestAction,
   buildPullRequestCommentContext,
@@ -890,6 +891,17 @@ describe("the compact row's single action slot", () => {
       checks: [check("success")],
       ...overrides,
     }) as NonNullable<Parameters<typeof resolveThreadPanelPullRequestAction>[0]>;
+
+  it("separates cancellations and unreadable checks from failures", () => {
+    expect(describePullRequestChecks([check("cancelled"), check("success")])).toBe("1 cancelled");
+    expect(
+      describePullRequestChecks([
+        check("failure"),
+        check("cancelled"),
+        { ...check("action-required"), placeholder: true },
+      ]),
+    ).toBe("1 of 2 failing · 1 cancelled · Some checks are unavailable");
+  });
 
   it("ranks conflicts above everything, then draft, then failing checks", () => {
     expect(

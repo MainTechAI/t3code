@@ -3330,6 +3330,8 @@
   "ec64197f38b8217c": "Gotowe",
   "f2d69af8bb8ab95f": "Zatrzymane",
   "942cf8575f9f220f": "Pominięte",
+  "7be2ab9542691991": ["Anulowano: ", ["cancelled"]],
+  "87588602c02cd502": "Niektóre kontrole są niedostępne",
   "f00677a25c67c859": "Anulowane",
   "ad45a833487361a1": ["Pyta: ", ["question"], " i jeszcze ", ["more"]],
   "afbd60f79b703561": ["Pyta: ", ["question"]],
