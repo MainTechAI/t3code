@@ -46,6 +46,7 @@ import {
 import { PullRequestChecksPopover } from "../pullRequest/PullRequestChecksPopover";
 import {
   pullRequestChecksState,
+  hasCancelledChecksWithoutFailures,
   PullRequestCheckStatusIcon,
   PullRequestDiffStat,
   resolvePullRequestState,
@@ -373,7 +374,9 @@ export function ThreadDetailsPrRow({
                     <PullRequestCheckStatusIcon
                       status={
                         checksState === "failing"
-                          ? "failure"
+                          ? hasCancelledChecksWithoutFailures(detail.checks)
+                            ? "cancelled"
+                            : "failure"
                           : checksState === "pending"
                             ? "pending"
                             : "success"

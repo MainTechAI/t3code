@@ -167,7 +167,11 @@ export function PullRequestChecksPopover({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const presentation = pullRequestChecksStatePresentation(checksState, resolve);
+  const presentation = pullRequestChecksStatePresentation(
+    checksState,
+    resolve,
+    stale ? undefined : checks,
+  );
   const summary =
     checks === undefined || stale ? null : summarizePullRequestChecks(checks, resolve);
   const variantLabel =

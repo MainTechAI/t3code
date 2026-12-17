@@ -316,11 +316,24 @@ const CHECKS_STATE_PRESENTATION = {
   { label: string; Icon: typeof CircleCheckIcon; toneClassName: string }
 >;
 
+export function hasCancelledChecksWithoutFailures(
+  checks: ReadonlyArray<PullRequestCheck>,
+): boolean {
+  return (
+    checks.some((check) => check.status === "cancelled") &&
+    !checks.some((check) => check.status === "failure")
+  );
+}
+
 export function pullRequestChecksStatePresentation(
   state: PullRequestChecksState,
   resolve: MessageResolver = m,
+  checks?: ReadonlyArray<PullRequestCheck>,
 ) {
-  const presentation = CHECKS_STATE_PRESENTATION[state];
+  const presentation =
+    state === "failing" && checks && hasCancelledChecksWithoutFailures(checks)
+      ? CHECK_STATUS_PRESENTATION.cancelled
+      : CHECKS_STATE_PRESENTATION[state];
   return { ...presentation, label: resolve(presentation.label) };
 }
 
