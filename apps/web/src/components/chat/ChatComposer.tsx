@@ -2692,6 +2692,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return hasMessageToSend;
   };
 
+  const sendRecordingRef = useRef<(() => void) | null>(null);
   const submitComposerRef = useRef<
     (
       dispatchMode?: ComposerDispatchMode,
@@ -2709,6 +2710,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (voiceAudioRecorder.active) {
+      event?.preventDefault();
+      if (voiceAudioRecorder.phase === "recording") {
+        sendRecordingRef.current = () => submitComposerRef.current(dispatchMode, submissionIntent);
+        voiceAudioRecorder.send();
+      }
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3616,8 +3625,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const voiceAudioRecorder = useVoiceAudioRecorder({
-    disabled: dictationDisabled || voiceInputActive || speechInput.busyElsewhere,
-    onRecorded: (file) => addComposerAttachmentsAndFocus([file]),
+    owner: attachmentTargetKey,
+    disabled:
+      !showComposerAttachAction ||
+      dictationDisabled ||
+      voiceInputActive ||
+      speechInput.busyElsewhere,
+    onRecorded: (file, send) => {
+      const dispatch = sendRecordingRef.current;
+      sendRecordingRef.current = null;
+      const owner = attachmentTargetKey;
+      void stageComposerAttachments([file]).then(({ staged }) => {
+        if (staged !== 1 || !send) return;
+        // The editor needs the committed draft before it can dispatch its attachment.
+        requestAnimationFrame(() => {
+          if (!composerMountedRef.current || attachmentTargetKeyRef.current !== owner) return;
+          if (!getComposerDraft(attachmentDraftTarget)?.files.some((entry) => entry.file === file))
+            return;
+          dispatch?.();
+        });
+      });
+    },
   });
 
   const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
@@ -4970,14 +4998,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canSteer={canSteer}
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
-                    voiceInputActive={voiceInputActive}
+                    voiceInputActive={voiceInputActive || voiceAudioRecorder.active}
                     isSendBusy={isSendBusy}
                     isSendHeld={composerSendHeld}
                     sendDisabledReason={primaryActionSendDisabledReason}
                     isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
                     isPreparingWorktree={isPreparingWorktree}
-                    hasSendableContent={hasMessageToSend || voiceInputActive}
-                    canResume={showResumeAction}
+                    hasSendableContent={
+                      hasMessageToSend ||
+                      voiceInputActive ||
+                      voiceAudioRecorder.phase === "recording"
+                    }
+                    canResume={showResumeAction && !voiceAudioRecorder.active}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
                     onSubmitMessage={handleSubmitMessageStable}

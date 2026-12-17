@@ -20999,11 +20999,6 @@
   "be6a57ded10d35ea": "Impossible d’enregistrer depuis le microphone sélectionné.",
   "ad68c7f774568ffb": "Aucun son n’a été capturé depuis le microphone sélectionné.",
   "25442db344489aed": "Enregistrer une note vocale",
-  "45d7466fa184050d": "Enregistrer une note vocale",
-  "06bd7c92cef41796": "Démarrage de la note vocale…",
-  "14e7227fbed00c72": "Arrêter et joindre la note vocale",
-  "c04c88d504d5b798": "Supprimer la note vocale",
-  "45e2d39c05af003a": "Fermer l’erreur de note vocale",
   "988a346efc49d870": "La saisie vocale et les notes vocales utilisent le premier microphone connecté de cette liste.",
   "6b881c141776e1a9": "Raccourci de dictée",
   "e8cf331376ab432d": "Mode du raccourci de dictée",
@@ -23616,5 +23611,10 @@
   "845d68c08caa3eee": "Les cibles sélectionnées utilisent différents modes de promesses de périmètre de fichiers.",
   "71b9f8a6cf0739a7": "Réinitialiser les promesses de périmètre de fichiers par défaut",
   "cc54c1abf6283a24": "fils paralleles environnement contexte actifs agents coordination",
-  "14a64c1422eaf2d9": "perimetre fichiers promesse verrou rust lecture ecriture conflit fils paralleles"
+  "14a64c1422eaf2d9": "perimetre fichiers promesse verrou rust lecture ecriture conflit fils paralleles",
+  "74504ef7f9ec4a88": "Caméra ou micro déconnecté.",
+  "842b502ad34da7c8": "Autorisez l’accès à la caméra et au micro pour enregistrer une vidéo.",
+  "19f6bd7bf0f12e50": "Arrêter et joindre l’enregistrement",
+  "28d866b8956ddc46": "Enregistrer un message vocal",
+  "485e99f8f2894afe": "Enregistrer un message vidéo"
 }

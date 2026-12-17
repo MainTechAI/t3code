@@ -20875,11 +20875,6 @@
   "be6a57ded10d35ea": "No se pudo grabar desde el micrófono seleccionado.",
   "ad68c7f774568ffb": "No se capturó audio desde el micrófono seleccionado.",
   "25442db344489aed": "Grabar nota de voz",
-  "45d7466fa184050d": "Grabar nota de voz",
-  "06bd7c92cef41796": "Iniciando nota de voz…",
-  "14e7227fbed00c72": "Detener y adjuntar nota de voz",
-  "c04c88d504d5b798": "Descartar nota de voz",
-  "45e2d39c05af003a": "Cerrar error de nota de voz",
   "988a346efc49d870": "La entrada de voz y las notas de voz usan el primer micrófono conectado de esta lista.",
   "6b881c141776e1a9": "Atajo de dictado",
   "e8cf331376ab432d": "Modo del atajo de dictado",
@@ -23511,5 +23506,10 @@
   "845d68c08caa3eee": "Los destinos seleccionados usan distintos modos de promesas de alcance de archivos.",
   "71b9f8a6cf0739a7": "Restablecer las promesas de alcance de archivos de hilos al valor predeterminado",
   "cc54c1abf6283a24": "hilos paralelos entorno contexto hermanos agentes activos coordinacion",
-  "14a64c1422eaf2d9": "alcance archivos promesa bloqueo rust lectura escritura conflicto hilos paralelos"
+  "14a64c1422eaf2d9": "alcance archivos promesa bloqueo rust lectura escritura conflicto hilos paralelos",
+  "74504ef7f9ec4a88": "Se desconectó la cámara o el micrófono.",
+  "842b502ad34da7c8": "Permite el acceso a la cámara y al micrófono para grabar vídeo.",
+  "19f6bd7bf0f12e50": "Detener y adjuntar la grabación",
+  "28d866b8956ddc46": "Grabar nota de voz",
+  "485e99f8f2894afe": "Grabar nota de vídeo"
 }
