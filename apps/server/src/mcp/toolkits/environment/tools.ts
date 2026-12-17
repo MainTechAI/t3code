@@ -13,7 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -136,6 +136,15 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const McpServerStartTool = Tool.make("t3_mcp_server_start", {
+  ...shared,
+  description:
+    "When the user asks to use an enabled MCP server but its tools are missing here, reload this chat's tools after this turn and continue automatically. Call once, then end the turn. Does not change settings.",
+  parameters: Schema.Struct({ name: McpServerName }),
+  success: Schema.Struct({ status: Schema.Literal("queued"), next: Schema.String }),
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
@@ -154,5 +163,6 @@ export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
+  McpServerStartTool,
   McpServerUpdateTool,
 );

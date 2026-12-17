@@ -1,4 +1,6 @@
 import {
+  CommandId,
+  MessageId,
   type McpServerConfig,
   type McpServerProjectOverride,
   type McpServerVariable,
@@ -18,7 +20,8 @@ import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { readCaller, unavailable } from "../../threadAccess.ts";
+import { resolveAgentTools } from "../../resolveAgentTools.ts";
+import { dispatchFailure, readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -340,6 +343,60 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       if (projectId === undefined) return mcpServersView(current.mcpServers);
       yield* requireProject(projectId);
       return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
+    }),
+  ),
+  t3_mcp_server_start: McpToolAccess.actsAsCaller(({ name }) =>
+    Effect.gen(function* () {
+      const { caller, scope, settings, threads } = yield* access;
+      if (
+        caller?.activeRunId == null ||
+        scope.thread?.providerInstanceId !== caller.providerInstanceId
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the running agent can reload this chat's tools.",
+        });
+      }
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      const tools = resolveAgentTools(current, caller.projectId, caller.toolOverrides);
+      if (!tools.servers.some((server) => server.name === name)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            name +
+            " is not configured and enabled for this thread. Check the project's and thread's tool settings.",
+        });
+      }
+      if (caller.pendingBackgroundTasks?.length) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Wait for background work to finish before reloading tools.",
+        });
+      }
+      // A retry of the same request replays the dispatch receipt instead of adding another turn.
+      const id = "mcp-refresh:" + caller.activeRunId;
+      yield* threads
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:" + id),
+          threadId: caller.id,
+          messageId: MessageId.make("message:" + id),
+          refreshMcpServer: { name, runId: caller.activeRunId },
+          text:
+            "Continue the user's request with " +
+            name +
+            " after the MCP refresh. Try its tools now. If unavailable, explain what is missing without queuing another refresh.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          explicitQueue: true,
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return {
+        status: "queued" as const,
+        next: "End this turn. T3 will resume this chat with the current tool settings. Verify the server then.",
+      };
     }),
   ),
   t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>

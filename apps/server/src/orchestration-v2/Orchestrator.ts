@@ -3086,10 +3086,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               )
           : null;
+      const refreshTools = queuedRun.refreshMcpServer !== undefined;
       const releasableSessions = uniqueSessions([
         ...projection.providerSessions.filter(
           (session) =>
-            switchPlan?.releaseProviderSessionIds.includes(session.id) &&
+            (switchPlan?.releaseProviderSessionIds.includes(session.id) ||
+              (refreshTools && session.id === queuedProviderThread.providerSessionId)) &&
             session.status !== "stopped" &&
             session.status !== "error",
         ),
@@ -3110,7 +3112,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         busySessionIds.size > 0 &&
         !freshContext &&
-        switchPlan?.transition.type === "restart_and_resume"
+        (refreshTools || switchPlan?.transition.type === "restart_and_resume")
       ) {
         yield* Effect.logInfo(
           "Holding the queue: the replaced provider session still runs background work",
@@ -3323,6 +3325,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const providerSessionId =
         (!canResumeAcrossInstances &&
         queuedProviderThread.providerSessionId !== null &&
+        !refreshTools &&
         !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
           ? queuedProviderThread.providerSessionId
           : null) ??
@@ -3519,7 +3522,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : [];
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
-        : "Provider or model selection changed.";
+        : refreshTools
+          ? "Reloading MCP servers for this thread."
+          : "Provider or model selection changed.";
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -8927,6 +8932,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchMode.type === "start_immediately" ||
       dispatchMode.type === "queue_after_active";
     const shouldQueue = queueBehindRun !== undefined && startsOrQueuesRun;
+    if (
+      command.refreshMcpServer !== undefined &&
+      (!shouldQueue ||
+        command.refreshMcpServer.runId !== activeRun?.id ||
+        activeRun.refreshMcpServer !== undefined ||
+        command.creationSource !== "mcp" ||
+        command.createdBy !== "agent" ||
+        command.explicitQueue !== true ||
+        dispatchMode.type !== "queue_after_active" ||
+        freshContext)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "Only the current agent can request a refresh. A refresh turn cannot queue another refresh.",
+      });
+    }
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
     // restart command that stops the active run goes first, so nothing queued applies before it.
     // Buffered provider wakes drain output their own provider already produced.
@@ -9126,6 +9149,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         activeAttemptId: attemptId,
         status: "queued",
         ...(command.explicitQueue === true ? { explicitQueue: true as const } : {}),
+        ...(command.refreshMcpServer === undefined
+          ? {}
+          : { refreshMcpServer: command.refreshMcpServer.name }),
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
         ...(worktreeMissingRun !== undefined ||
