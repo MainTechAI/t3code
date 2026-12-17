@@ -487,8 +487,8 @@ function LimitRow({
           />
           {tick !== null ? (
             <span
-              className="absolute inset-y-0 w-px border-y-5 border-foreground/50"
-              style={{ insetInlineStart: `clamp(3px, ${tick}%, calc(100% - 4px))` }}
+              className="absolute inset-y-0 w-0.5 border-y-4 border-info-foreground/85"
+              style={{ insetInlineStart: `clamp(3px, ${tick}%, calc(100% - 5px))` }}
             />
           ) : null}
         </span>
