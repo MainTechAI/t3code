@@ -30,7 +30,7 @@ Ordinary coding tasks need no T3 tools.
 - Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
-- Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json. If the user asks to use an enabled MCP server whose tools are missing here, call \`t3_mcp_server_start\` once and end the turn. T3 resumes this chat.
+- MCP config: \`t3_mcp_server_update\`, never settings.json. Load on request: \`t3_mcp_server_start\`.
 ${themeRouting ? THEME_ROUTING : ""}- T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
