@@ -2700,6 +2700,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       options?: { readonly afterDictation?: boolean },
     ) => void
   >(() => {});
+  const voiceAudioRecorder = useVoiceAudioRecorder({
+    owner: attachmentTargetKey,
+    disabled:
+      !showComposerAttachAction ||
+      dictationDisabled ||
+      voiceInputActive ||
+      speechInput.busyElsewhere,
+    onRecorded: (file, send) => {
+      const dispatch = sendRecordingRef.current;
+      sendRecordingRef.current = null;
+      const owner = attachmentTargetKey;
+      void stageComposerAttachments([file]).then(({ staged }) => {
+        if (staged !== 1 || !send) return;
+        // The editor needs the committed draft before it can dispatch its attachment.
+        requestAnimationFrame(() => {
+          if (!composerMountedRef.current || attachmentTargetKeyRef.current !== owner) return;
+          if (!getComposerDraft(attachmentDraftTarget)?.files.some((entry) => entry.file === file))
+            return;
+          dispatch?.();
+        });
+      });
+    },
+  });
+
   const submitComposer = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -3624,29 +3648,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!inserted && sameDraft) focusComposer();
     });
   };
-  const voiceAudioRecorder = useVoiceAudioRecorder({
-    owner: attachmentTargetKey,
-    disabled:
-      !showComposerAttachAction ||
-      dictationDisabled ||
-      voiceInputActive ||
-      speechInput.busyElsewhere,
-    onRecorded: (file, send) => {
-      const dispatch = sendRecordingRef.current;
-      sendRecordingRef.current = null;
-      const owner = attachmentTargetKey;
-      void stageComposerAttachments([file]).then(({ staged }) => {
-        if (staged !== 1 || !send) return;
-        // The editor needs the committed draft before it can dispatch its attachment.
-        requestAnimationFrame(() => {
-          if (!composerMountedRef.current || attachmentTargetKeyRef.current !== owner) return;
-          if (!getComposerDraft(attachmentDraftTarget)?.files.some((entry) => entry.file === file))
-            return;
-          dispatch?.();
-        });
-      });
-    },
-  });
 
   const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
   const isPathQueryActiveStable = useStableCallback(
