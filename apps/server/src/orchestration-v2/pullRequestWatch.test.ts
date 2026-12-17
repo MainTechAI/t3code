@@ -180,6 +180,57 @@ describe("evaluatePullRequestWatch", () => {
     }
   });
 
+  it("counts successful checks separately from skipped and neutral jobs", () => {
+    const report = evaluatePullRequestWatch(
+      watch(),
+      detail({
+        checks: [
+          check("budget", "success"),
+          check("fingerprint", "success"),
+          ...Array.from({ length: 7 }, (_, i) => check("preview-" + i, "skipped")),
+        ],
+      }),
+      noRemarks,
+    );
+    const message = pullRequestWatchMessage({
+      number: 14,
+      url: "https://github.com/o/r/pull/14",
+      baseBranch: "main",
+      headSha: report.next.headSha,
+      report,
+    });
+    assert.include(message.text, "2 passed, 7 skipped");
+    assert.equal(message.notification.outcome, "completed");
+
+    const required = (status: PullRequestCheck["status"]) =>
+      detail({
+        checks: [
+          { ...check("build", status), required: true },
+          { ...check("docs", "neutral"), required: true },
+          check("optional", "success"),
+        ],
+      });
+    const skipped = evaluatePullRequestWatch(watch(), required("skipped"), noRemarks);
+    assert.isFalse(skipped.next.passed);
+    assert.lengthOf(skipped.changes, 1);
+    const update = pullRequestWatchMessage({
+      number: 14,
+      url: "https://github.com/o/r/pull/14",
+      baseBranch: "main",
+      headSha: skipped.next.headSha,
+      report: skipped,
+    });
+    assert.include(update.text, "0 passed, 1 skipped, 1 neutral");
+    assert.equal(update.notification.outcome, "updated");
+    assert.deepEqual(
+      evaluatePullRequestWatch(skipped.next, required("skipped"), noRemarks).changes,
+      [],
+    );
+    const rerun = evaluatePullRequestWatch(skipped.next, required("success"), noRemarks);
+    assert.isTrue(rerun.next.passed);
+    assert.lengthOf(rerun.changes, 1);
+  });
+
   it("baselines existing failures and conflicts, then reports new ones", () => {
     const broken = detail({
       checks: [check("lint", "failure"), check("test", "pending")],
@@ -564,7 +615,7 @@ describe("evaluatePullRequestWatch", () => {
       const done = detail({ checks: [labels, gated("test", "success"), gated("docs", "skipped")] });
       const finished = evaluatePullRequestWatch(failure.next, done, noRemarks);
       assert.deepEqual(finished.changes, [
-        { kind: "checks-finished", passed: 1, failing: [labels] },
+        { kind: "checks-finished", passed: 1, skipped: 1, failing: [labels] },
       ]);
       assert.equal(
         pullRequestWatchMessage({
