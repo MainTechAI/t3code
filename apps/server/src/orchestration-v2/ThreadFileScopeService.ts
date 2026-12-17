@@ -3,6 +3,8 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Synchronous scope matching needs both win32 and posix syntax in the same service, independent of the host Path layer.
+import * as NodePath from "node:path";
 
 const MAX_CONTEXT_SIBLINGS = 8;
 const MAX_SUMMARY_CHARS = 180;
@@ -94,65 +96,41 @@ export interface ParallelSiblingSummary {
 }
 
 function isWindowsStylePath(value: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
+  return /^[A-Za-z]:/.test(value) || value.startsWith("//");
 }
 
+// Use the checkout's path syntax even when the T3 server runs on another OS.
 function normalizeWorkspacePath(raw: string): string {
-  const trimmed = raw.trim().replaceAll("\\", "/").replace(/\/+$/, "");
-  if (trimmed === "") return "";
-  if (/^[A-Za-z]:/.test(trimmed)) {
-    return `${trimmed[0]!.toLowerCase()}${trimmed.slice(1)}`;
-  }
-  return trimmed;
+  const slash = raw.trim().replaceAll("\\", "/");
+  if (!slash) return "";
+  const style = isWindowsStylePath(slash) ? NodePath.win32 : NodePath.posix;
+  const normalized = style.normalize(slash).replaceAll("\\", "/");
+  return normalized === "/" || /^[A-Za-z]:\/$/.test(normalized)
+    ? normalized
+    : normalized.replace(/\/$/, "");
 }
 
-function collapseDotSegments(value: string): string {
-  const parts = value.split("/");
-  const out: Array<string> = [];
-  for (const part of parts) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (out.length > 0 && out[out.length - 1] !== "..") {
-        out.pop();
-      } else {
-        out.push(part);
-      }
-    } else {
-      out.push(part);
-    }
-  }
-  return out.join("/");
+function outsideWorkspace(path: string): boolean {
+  return (
+    path.startsWith("/") || isWindowsStylePath(path) || path === ".." || path.startsWith("../")
+  );
 }
 
 function normalizeScopePath(raw: string, workspacePath: string): string {
-  const trimmed = raw.trim();
-  if (trimmed === "") return "";
-  const slashNormalized = trimmed.replaceAll("\\", "/");
-  const normalizedWorkspace = normalizeWorkspacePath(workspacePath);
-  const windowsCase =
-    isWindowsStylePath(slashNormalized) || isWindowsStylePath(normalizedWorkspace);
-
-  const isAbsolute = slashNormalized.startsWith("/") || /^[A-Za-z]:\//.test(slashNormalized);
-  if (isAbsolute && normalizedWorkspace !== "") {
-    const candidate = /^[A-Za-z]:/.test(slashNormalized)
-      ? `${slashNormalized[0]!.toLowerCase()}${slashNormalized.slice(1)}`
-      : slashNormalized;
-    const comparableCandidate = windowsCase ? candidate.toLowerCase() : candidate;
-    const comparableWorkspace = windowsCase
-      ? normalizedWorkspace.toLowerCase()
-      : normalizedWorkspace;
-    if (comparableCandidate === comparableWorkspace) {
-      return ".";
-    }
-    if (comparableCandidate.startsWith(`${comparableWorkspace}/`)) {
-      const relative = candidate.slice(normalizedWorkspace.length + 1);
-      return collapseDotSegments(relative) || ".";
-    }
-    return candidate.replace(/\/+$/, "");
-  }
-
-  const cleaned = collapseDotSegments(slashNormalized.replace(/^\.\//, ""));
-  return cleaned === "" ? "." : cleaned;
+  const value = raw.trim().replaceAll("\\", "/");
+  if (!value) return "";
+  // Normalize before testing the boundary. Keep explicit outside paths absolute
+  // so a checkout-wide promise cannot also cover its parent or another drive.
+  const workspace = normalizeWorkspacePath(workspacePath);
+  const absolute = value.startsWith("/") || isWindowsStylePath(value);
+  if (!workspace || !NodePath.win32.isAbsolute(workspace)) return normalizeWorkspacePath(value);
+  const prefix = workspace.endsWith("/") ? workspace : workspace + "/";
+  const candidate = normalizeWorkspacePath(absolute ? value : prefix + value);
+  const compare = (path: string) => (isWindowsStylePath(workspace) ? path.toLowerCase() : path);
+  if (compare(candidate) === compare(workspace)) return ".";
+  return compare(candidate).startsWith(compare(prefix))
+    ? candidate.slice(prefix.length)
+    : candidate;
 }
 
 function globToRegExp(pattern: string, caseInsensitive: boolean): RegExp {
@@ -204,6 +182,7 @@ function scopePatternMatchesPath(
   caseInsensitive = false,
 ): boolean {
   if (pattern === "" || targetPath === "") return false;
+  if (outsideWorkspace(pattern) !== outsideWorkspace(targetPath)) return false;
   if (pattern === "." || pattern === "*" || pattern === "**" || pattern === "**/*") {
     return true;
   }
@@ -225,6 +204,7 @@ function scopePatternMatchesPath(
 
 function scopePatternsOverlap(leftRaw: string, rightRaw: string, caseInsensitive = false): boolean {
   if (leftRaw === "" || rightRaw === "") return false;
+  if (outsideWorkspace(leftRaw) !== outsideWorkspace(rightRaw)) return false;
   if (
     scopePatternMatchesPath(leftRaw, rightRaw, caseInsensitive) ||
     scopePatternMatchesPath(rightRaw, leftRaw, caseInsensitive)
@@ -430,7 +410,9 @@ const make = Effect.sync(() => {
     const updatedAtMs = yield* Clock.currentTimeMillis;
     const workspacePath = normalizeWorkspacePath(input.workspacePath);
     const caseInsensitive = isWindowsStylePath(workspacePath);
-    const existing = scopes.get(input.threadId);
+    const previous = scopes.get(input.threadId);
+    const existing =
+      previous && sameWorkspace(previous.workspacePath, workspacePath) ? previous : undefined;
     const incomingWrite = dedupeNormalizedPaths(input.writePaths, workspacePath);
     const incomingRead = dedupeNormalizedPaths(input.readPaths, workspacePath);
 
@@ -650,6 +632,14 @@ const make = Effect.sync(() => {
       const hasDeclaredAnyPath = ownScope.writePaths.length > 0 || ownScope.readPaths.length > 0;
       if (!hasDeclaredAnyPath) {
         return { allowed: true } satisfies CheckToolAccessResult;
+      }
+
+      if (!sameWorkspace(ownScope.workspacePath, workspacePath)) {
+        return {
+          allowed: false,
+          reason: "outside-promised-scope",
+          message: "The checkout changed. Declare a new file scope for this checkout.",
+        } satisfies CheckToolAccessResult;
       }
 
       for (const target of normalizedTargets) {
