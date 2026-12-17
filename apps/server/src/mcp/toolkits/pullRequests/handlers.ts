@@ -8,7 +8,6 @@ import {
   PullRequestListCursors,
   type PullRequestRef,
   type PullRequestReviewCommentDraft,
-  type PullRequestCheck,
   type PullRequestReviewThread,
   type OrchestrationProjectShell,
   type PullRequestState,
@@ -33,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { checksSummary } from "../../../pullRequest/checksSummary.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
@@ -175,20 +175,6 @@ function conversationPage(
     comments: pageComments,
     next: done ? null : { threads: thread, comments: comment, includeResolved },
   };
-}
-
-function checksSummary(checks: ReadonlyArray<PullRequestCheck>) {
-  let passed = 0;
-  let pending = 0;
-  let incomplete = false;
-  const failed: Array<string> = [];
-  for (const check of checks) {
-    if (check.placeholder === true) incomplete = true;
-    else if (check.status === "failure" || check.status === "cancelled") failed.push(check.name);
-    else if (check.status === "pending" || check.status === "action-required") pending += 1;
-    else passed += 1;
-  }
-  return { passed, pending, failed, ...(incomplete ? { incomplete: true as const } : {}) };
 }
 
 function entryOf(

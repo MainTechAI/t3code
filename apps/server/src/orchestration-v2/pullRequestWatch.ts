@@ -6,6 +6,7 @@ import type {
   ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { checksSummary } from "../pullRequest/checksSummary.ts";
 
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
@@ -20,6 +21,9 @@ export type PullRequestWatchChange =
   | {
       readonly kind: "checks-finished";
       readonly passed: number;
+      readonly skipped?: number;
+      readonly neutral?: number;
+      readonly required?: true;
       readonly failing: ReadonlyArray<PullRequestCheck>;
     }
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
@@ -76,6 +80,7 @@ export function evaluatePullRequestWatch(
   // Hosts can return no checks on read failure; preserve prior state.
   let failedChecks = headMoved ? [] : watch.failedChecks;
   let passed = headMoved ? false : watch.passed;
+  let reportedNoSuccess = !headMoved && watch.reportedNoSuccess === true;
   let passedChecks = headMoved ? [] : watch.passedChecks;
   let owedChecks = headMoved ? [] : (watch.owedChecks ?? []);
   const owedBefore = owedChecks;
@@ -143,10 +148,11 @@ export function evaluatePullRequestWatch(
   }
   const required = checks.filter((check) => check.required === true);
   const gate = required.length > 0 ? required : checks;
-  const passedNow =
+  const gateFinished =
     awaitingApproval.length === 0 &&
     gate.every((check) => check.status !== "pending" && !isFailedCheck(check));
-  if (checks.length > 0 && !(unread && passedNow)) {
+  const passedNow = gateFinished && gate.some((check) => check.status === "success");
+  if (checks.length > 0 && !(unread && gateFinished)) {
     const gateNames = gate.map((check) => check.name);
     // A pass told on this head stays told through reruns until a gate check fails.
     const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
@@ -166,11 +172,18 @@ export function evaluatePullRequestWatch(
       awaitingApproval.length === 0 &&
       checks.every((check) => check.status !== "pending");
     owedChecks = owed;
-    if (passedNow && (told.length === 0 || gateGrew)) {
+    if (gateFinished && !passedNow) {
+      // A successful optional job cannot stand in for skipped required jobs.
+      if (!reportedNoSuccess && (!checksBaseline || watch.checksPending === true)) {
+        changes.push(finishedChecks(gate, required.length > 0, []));
+      }
+      reportedNoSuccess = true;
+      owedChecks = [];
+    } else if (passedNow && (told.length === 0 || gateGrew || reportedNoSuccess)) {
       // CI running at the start that has since settled green is news. The start rollup can be
       // pending only on optional checks, so a passed gate alone is not.
       if (!checksBaseline || (watch.checksPending === true && settled)) {
-        changes.push({ kind: "checks-passed", count: gate.length, required: required.length > 0 });
+        changes.push(finishedChecks(gate, required.length > 0, []));
       }
       owedChecks =
         required.length > 0
@@ -179,7 +192,7 @@ export function evaluatePullRequestWatch(
               .map((check) => check.name)
           : [];
     } else if (settled && owed.length > 0) {
-      changes.push({ kind: "checks-passed", count: checks.length, required: false });
+      changes.push(finishedChecks(checks, false, []));
       owedChecks = [];
     } else if (gateFailed) {
       // A failed gate never sends the passed wake. A failure seen while other checks run, or a
@@ -194,13 +207,10 @@ export function evaluatePullRequestWatch(
       if (running) {
         if (owedBefore.length > 0 || rerun || newlyFailed.length > 0) owedChecks = failedChecks;
       } else if (owedBefore.length > 0 || rerun || (toldFailed && failed.length < checks.length)) {
-        changes.push({
-          kind: "checks-finished",
-          passed: checks.filter((check) => check.status === "success").length,
-          failing: failed,
-        });
+        changes.push(finishedChecks(checks, false, failed));
       }
     }
+    if (passedNow || gateFailed) reportedNoSuccess = false;
     passed = passedNow;
     // Without required checks, told names add up, so a varying check list cannot wake twice.
     passedChecks = gateFailed
@@ -294,6 +304,7 @@ export function evaluatePullRequestWatch(
       failedChecks,
       passed,
       passedChecks,
+      ...(reportedNoSuccess && { reportedNoSuccess: true as const }),
       owedChecks,
       awaitingApproval,
       approvalAnnounced,
@@ -413,6 +424,23 @@ function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<st
 const failedCheckLine = (check: PullRequestCheck) =>
   `  - ${check.name}${check.status === "failure" ? "" : ` (${check.status})`}${check.url ? ` ${check.url}` : ""}`;
 
+function finishedChecks(
+  checks: ReadonlyArray<PullRequestCheck>,
+  required: boolean,
+  failing: ReadonlyArray<PullRequestCheck>,
+): PullRequestWatchChange {
+  const { passed, skipped, neutral } = checksSummary(checks);
+  if (passed === checks.length) return { kind: "checks-passed", count: passed, required };
+  return {
+    kind: "checks-finished",
+    passed,
+    failing,
+    ...(required && { required: true as const }),
+    ...(skipped && { skipped }),
+    ...(neutral && { neutral }),
+  };
+}
+
 function changeLines(
   change: PullRequestWatchChange,
   context: { readonly baseBranch: string; readonly commit: string },
@@ -420,11 +448,20 @@ function changeLines(
   switch (change.kind) {
     case "checks-failed":
       return [`- Checks failed${context.commit}:`, ...listed(change.failed, failedCheckLine)];
-    case "checks-finished":
+    case "checks-finished": {
+      const counts = [
+        change.passed + " passed",
+        change.skipped && change.skipped + " skipped",
+        change.neutral && change.neutral + " neutral",
+        change.failing.length && change.failing.length + " still failing",
+      ]
+        .filter(Boolean)
+        .join(", ");
       return [
-        `- Every check has finished${context.commit}: ${change.passed} passed, ${change.failing.length} still failing:`,
+        `- Every ${change.required ? "required " : ""}check has finished${context.commit}: ${counts}${change.failing.length ? ":" : "."}`,
         ...listed(change.failing, failedCheckLine),
       ];
+    }
     case "checks-awaiting-approval":
       return [
         `- Checks are waiting for approval or action from a maintainer${context.commit}:`,
@@ -558,7 +595,7 @@ export function pullRequestWatchMessage(input: {
   const failed = changes.some(
     (change) =>
       change.kind === "checks-failed" ||
-      change.kind === "checks-finished" ||
+      (change.kind === "checks-finished" && change.failing.length > 0) ||
       change.kind === "conflicting" ||
       change.kind === "needs-rebase" ||
       change.kind === "merge-queue-removed",
@@ -571,7 +608,11 @@ export function pullRequestWatchMessage(input: {
       source: { kind: "monitor" },
       outcome: failed
         ? "failed"
-        : changes.every((change) => change.kind === "checks-passed")
+        : changes.every(
+              (change) =>
+                change.kind === "checks-passed" ||
+                (change.kind === "checks-finished" && change.passed > 0),
+            )
           ? "completed"
           : "updated",
       summary: `#${input.number}: ${summary.join(", ")}`,

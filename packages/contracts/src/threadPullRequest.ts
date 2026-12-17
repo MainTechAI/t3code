@@ -89,6 +89,8 @@ export const ThreadPullRequestWatch = Schema.Struct({
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   failedChecks: Schema.Array(TrimmedNonEmptyString),
   passed: Schema.Boolean,
+  /** Suppress repeat notices when every check in the gate was skipped or neutral. */
+  reportedNoSuccess: Schema.optional(Schema.Literal(true)),
   passedChecks: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
