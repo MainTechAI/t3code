@@ -1728,6 +1728,142 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
+  it.effect("queues one MCP refresh and detaches the old session only after its turn ends", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const events = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-mcp-refresh");
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("refresh-create"),
+        threadId,
+        projectId: ProjectId.make("refresh-project"),
+        title: "Refresh tools",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId,
+        commandId: CommandId.make("refresh-first"),
+        messageId: MessageId.make("refresh-first"),
+        createdBy: "user",
+        creationSource: "web",
+        text: "Use desktop",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const first = yield* orchestrator.getThreadProjection(threadId);
+      const run = first.runs[0]!;
+      const provider = first.providerThreads.find((item) => item.id === run.providerThreadId)!;
+      const sessionId = provider.providerSessionId!;
+      yield* events.write({
+        commandId: CommandId.make("refresh-active"),
+        events: [
+          {
+            id: EventId.make("refresh-attached"),
+            type: "provider-session.attached",
+            threadId,
+            driver,
+            occurredAt: now,
+            payload: {
+              id: sessionId,
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+          {
+            id: EventId.make("refresh-loaded"),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: {
+              ...provider,
+              nativeThreadRef: { driver, nativeId: "refresh-native", strength: "strong" },
+            },
+          },
+          {
+            id: EventId.make("refresh-running"),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "running", startedAt: now },
+          },
+        ],
+      });
+      const refresh = {
+        type: "message.dispatch",
+        threadId,
+        commandId: CommandId.make("refresh-send"),
+        messageId: MessageId.make("refresh-send"),
+        createdBy: "agent",
+        creationSource: "mcp",
+        text: "Continue",
+        attachments: [],
+        explicitQueue: true,
+        refreshMcpServer: { name: "desktop", runId: run.id },
+        dispatchMode: { type: "queue_after_active" },
+      } as const;
+      yield* orchestrator.dispatch(refresh);
+      yield* orchestrator.dispatch(refresh);
+      const queued = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(queued.runs.length, 2);
+      assert.equal(queued.runs[1]?.refreshMcpServer, "desktop");
+      assert.equal(queued.providerSessions[0]?.id, sessionId);
+      yield* (yield* EffectOutbox.EffectOutboxV2).cancelUnsettled({
+        threadId,
+        effectTypes: ["provider-turn.start"],
+        reason: "Fixture supplies the completed provider turn",
+      });
+      yield* events.write({
+        commandId: CommandId.make("refresh-finished"),
+        events: [
+          {
+            id: EventId.make("refresh-completed"),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+      const resumed = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(resumed.runs[1]?.status, "starting");
+      assert.equal(resumed.runs[1]?.providerThreadId, provider.id);
+      assert.equal(
+        resumed.providerThreads.find((item) => item.id === provider.id)?.nativeThreadRef?.nativeId,
+        "refresh-native",
+      );
+      const repeated = yield* orchestrator
+        .dispatch({
+          ...refresh,
+          commandId: CommandId.make("refresh-loop"),
+          messageId: MessageId.make("refresh-loop"),
+          refreshMcpServer: { name: "desktop", runId: resumed.runs[1]!.id },
+        })
+        .pipe(Effect.flip);
+      assert.include(String(repeated.cause), "cannot queue another refresh");
+      assert.isFalse(resumed.providerSessions.some((session) => session.id === sessionId));
+    }),
+  );
+
   it.effect("starts an idle thread's queued run while another thread's lock is busy", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

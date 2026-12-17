@@ -33,6 +33,7 @@ const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 
 const layerEnvironment = (overrides: {
+  readonly dispatch?: ThreadManagement.ThreadManagementService["Service"]["dispatch"];
   readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
   readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
@@ -62,6 +63,7 @@ const layerEnvironment = (overrides: {
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       getThreadShell: overrides.getThreadShell,
+      ...(overrides.dispatch === undefined ? {} : { dispatch: overrides.dispatch }),
     }),
     Layer.mock(Environment.ServerEnvironment)({
       getDescriptor: Effect.succeed({
@@ -103,6 +105,61 @@ const layerEnvironment = (overrides: {
       readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
     }),
   );
+
+it.effect.each([true, false])(
+  "reloads only a server enabled in this thread (enabled: %s)",
+  (enabled) => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const result = yield* toolkit
+        .handle("t3_mcp_server_start", { name: "desktop" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      if (!enabled) {
+        expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+        expect(calls).toHaveLength(0);
+        return;
+      }
+      expect(result.at(-1)?.result).toMatchObject({ status: "queued" });
+      expect(calls).toMatchObject([
+        {
+          threadId,
+          type: "message.dispatch",
+          refreshMcpServer: { name: "desktop", runId: liveThreadShell(threadId).activeRunId },
+          dispatchMode: { type: "queue_after_active" },
+          explicitQueue: true,
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(
+            layerEnvironment({
+              getThreadShell: () =>
+                Effect.succeed({
+                  ...liveThreadShell(threadId),
+                  toolOverrides: { mcpServers: { desktop: enabled } },
+                }),
+              dispatch: (command) => {
+                calls.push(command);
+                return Effect.succeed({ sequence: 1, storedEvents: [] });
+              },
+              settings: {
+                ...DEFAULT_SERVER_SETTINGS,
+                mcpServers: {
+                  desktop: {
+                    enabled: true,
+                    transport: { type: "stdio", command: "desktop", args: [], env: [] },
+                  },
+                },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");
