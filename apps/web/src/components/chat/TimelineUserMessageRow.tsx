@@ -35,6 +35,7 @@ import {
   isFileAttachment,
   isImageAttachment,
   isVideoAttachment,
+  isRoundVideoNote,
 } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import {
@@ -290,6 +291,7 @@ function UserVideoAttachment({
     );
   }
 
+  const round = isRoundVideoNote(name);
   const player = (
     <MediaVideoPlayer
       src={src}
@@ -302,9 +304,14 @@ function UserVideoAttachment({
         const preview = buildAttachmentVideoPreview(ctx.activeThreadEnvironmentId, file);
         if (preview) ctx.onImageExpand(preview);
       }}
-      className="block aspect-[4/3] w-full"
+      className={
+        round
+          ? "block aspect-square w-full max-w-56 overflow-hidden rounded-full motion-safe:animate-step-in"
+          : "block aspect-[4/3] w-full"
+      }
       videoClassName={cn(
         "aspect-auto size-full",
+        round && "object-cover",
         !standalone && "rounded-lg border border-border/80",
       )}
       stateClassName={cn(
@@ -315,6 +322,7 @@ function UserVideoAttachment({
       actionsSource={asset ? { kind: "video", name: file.name, src, asset } : undefined}
     />
   );
+  if (round) return player;
   return standalone ? (
     <div className={cn(MEDIA_EDGE_CLASS_NAME, "overflow-hidden rounded-2xl", cornerClassName)}>
       {player}

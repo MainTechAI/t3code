@@ -20905,11 +20905,6 @@
   "be6a57ded10d35ea": "Não foi possível gravar com o microfone selecionado.",
   "ad68c7f774568ffb": "Nenhum áudio foi capturado do microfone selecionado.",
   "25442db344489aed": "Gravar nota de voz",
-  "45d7466fa184050d": "Gravar nota de voz",
-  "06bd7c92cef41796": "Iniciando nota de voz…",
-  "14e7227fbed00c72": "Parar e anexar nota de voz",
-  "c04c88d504d5b798": "Descartar nota de voz",
-  "45e2d39c05af003a": "Dispensar erro da nota de voz",
   "988a346efc49d870": "A entrada de voz e as notas de voz usam o primeiro microfone conectado nesta lista.",
   "6b881c141776e1a9": "Atalho de ditado",
   "e8cf331376ab432d": "Modo do atalho de ditado",
@@ -23520,5 +23515,10 @@
   "845d68c08caa3eee": "Os destinos selecionados usam diferentes modos de promessas de escopo de arquivos.",
   "71b9f8a6cf0739a7": "Redefinir promessas de escopo de arquivos de threads para o padrão",
   "cc54c1abf6283a24": "threads paralelas contexto entorno agentes ativos coordenacao",
-  "14a64c1422eaf2d9": "escopo arquivos promessa bloqueio rust leitura gravacao conflito threads paralelas"
+  "14a64c1422eaf2d9": "escopo arquivos promessa bloqueio rust leitura gravacao conflito threads paralelas",
+  "74504ef7f9ec4a88": "Câmera ou microfone desconectado.",
+  "842b502ad34da7c8": "Permita o acesso à câmera e ao microfone para gravar vídeos.",
+  "19f6bd7bf0f12e50": "Parar e anexar gravação",
+  "28d866b8956ddc46": "Gravar mensagem de voz",
+  "485e99f8f2894afe": "Gravar mensagem de vídeo"
 }

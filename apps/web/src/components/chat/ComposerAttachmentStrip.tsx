@@ -1,3 +1,4 @@
+import { isRoundVideoNote } from "../../types";
 import type {
   ChatAttachment,
   ChatFileAttachment,
@@ -387,7 +388,10 @@ export function ComposerAttachmentMediaRow({
         return (
           <div
             key={file.id}
-            className="relative h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg border border-border/80 bg-black"
+            className={cn(
+              "relative h-16 w-16 shrink-0 snap-start overflow-hidden border border-border/80 bg-black",
+              isRoundVideoNote(file.name) ? "rounded-full" : "rounded-lg",
+            )}
           >
             <button
               type="button"

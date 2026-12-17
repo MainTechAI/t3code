@@ -5,6 +5,7 @@ import {
   extensionForAudioMimeType,
   formatAudioRecordingDuration,
   pickRecordingMimeType,
+  noteSeconds,
 } from "./useVoiceAudioRecorder";
 
 describe("useVoiceAudioRecorder helpers", () => {
@@ -27,6 +28,18 @@ describe("useVoiceAudioRecorder helpers", () => {
       "voice-note-20261214-044509.webm",
     );
     expect(buildVoiceNoteFilename("audio/mp4", now)).toBe("voice-note-20261214-044509.m4a");
+  });
+
+  it("keeps camera formats and the one-minute cap separate from audio", () => {
+    const now = new Date(2026, 11, 14, 4, 45, 9);
+    expect(pickRecordingMimeType((type) => type === "audio/webm", "video")).toBeUndefined();
+    expect(pickRecordingMimeType((type) => type === "video/mp4", "video")).toBe("video/mp4");
+    expect(buildVoiceNoteFilename("video/webm;codecs=vp8,opus", now)).toBe(
+      "round-note-20261214-044509.webm",
+    );
+    expect(buildVoiceNoteFilename("video/mp4", now)).toBe("round-note-20261214-044509.mp4");
+    expect(noteSeconds("video")).toBe(60);
+    expect(noteSeconds("audio")).toBe(300);
   });
 
   it("formats elapsed recording durations cleanly", () => {
