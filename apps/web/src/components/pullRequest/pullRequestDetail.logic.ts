@@ -332,11 +332,41 @@ export function classifyPullRequestChecks(
   return "passing";
 }
 
+// A finished preview that never ran is not a pending or successful job.
+export function finishedChecksBreakdown(
+  checks: ReadonlyArray<PullRequestCheck>,
+  resolve: MessageResolver,
+): string | null {
+  if (
+    !checks.some((check) => check.status === "skipped" || check.status === "neutral") ||
+    checks.some(
+      (check) =>
+        check.placeholder || check.status === "pending" || check.status === "action-required",
+    )
+  )
+    return null;
+  const labels = [
+    ["failure", msg({ context: "check status" })`Failed`],
+    ["cancelled", msg({ context: "check status" })`Cancelled`],
+    ["success", msg({ context: "check status" })`Passed`],
+    ["skipped", msg({ context: "check status" })`Skipped`],
+    ["neutral", msg({ context: "check status" })`Neutral`],
+  ] as const;
+  return labels
+    .flatMap(([status, label]) => {
+      const count = checks.filter((check) => check.status === status).length;
+      return count ? [resolve(label) + " " + count] : [];
+    })
+    .join(" · ");
+}
+
 export function describePullRequestChecks(
   checks: ReadonlyArray<PullRequestCheck>,
   resolve: MessageResolver = m,
 ): string {
   if (checks.length === 0) return resolve(msg("No checks reported"));
+  const breakdown = finishedChecksBreakdown(checks, resolve);
+  if (breakdown) return breakdown;
   const failed = checks.filter((check) => check.status === "failure").length;
   const cancelled = checks.filter((check) => check.status === "cancelled").length;
   const pending = checks.filter((check) => check.status === "pending").length;

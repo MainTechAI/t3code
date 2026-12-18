@@ -16,6 +16,8 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   title: "Test PR",
+  checks: null as PullRequestCheck[] | null,
+  openExternal: vi.fn(),
   issuesSupported: false,
   isDraft: false,
   headSha: "shown-head",
@@ -31,6 +33,11 @@ const state = vi.hoisted(() => ({
   projects: [] as unknown[],
   pullRequests: [] as unknown[],
   projectMergeMethods: {} as Record<string, "merge" | "squash" | "rebase">,
+}));
+
+vi.mock(import("~/localApi"), async (original) => ({
+  ...(await original()),
+  ensureLocalApi: (() => ({ shell: { openExternal: state.openExternal } })) as never,
 }));
 
 vi.mock(import("~/state/use-atom-command"), () => ({
@@ -68,12 +75,14 @@ const queryData = () => ({
   changedFiles: 1,
   additions: 1,
   deletions: 0,
-  checks: [state.status, ...(state.extraStatus ? [state.extraStatus] : [])].map((status) => ({
-    name: `CI-${status}`,
-    status,
-    description: null,
-    url: null,
-  })),
+  checks:
+    state.checks ??
+    [state.status, ...(state.extraStatus ? [state.extraStatus] : [])].map((status) => ({
+      name: `CI-${status}`,
+      status,
+      description: null,
+      url: null,
+    })),
   capabilities: { actions: ["merge", "ready"], mergeMethods: state.mergeMethods },
   viewerPermissions: { actions: ["merge", "ready"] },
   mergeCapabilities: {
@@ -177,6 +186,46 @@ const clickButton = async (scope: ParentNode, label: string) =>
       .click();
   });
 
+it("shows skipped jobs and links to GitHub when the connection cannot read any checks", async () => {
+  await using screen = await setup();
+  const renderRow = () =>
+    act(async () => {
+      await screen.rerender(
+        <ThreadDetailsPrRow
+          environmentId={EnvironmentId.make("environment")}
+          pr={null}
+          number={1}
+          status={null}
+          project={repositoryProject}
+          label="Test PR"
+          onOpen={vi.fn()}
+        />,
+      );
+    });
+  const job = (status: PullRequestCheck["status"]): PullRequestCheck => ({
+    name: status,
+    status,
+    url: null,
+    description: null,
+  });
+  state.checks = [
+    job("success"),
+    job("success"),
+    ...Array.from({ length: 7 }, () => job("skipped")),
+  ];
+  await renderRow();
+  expect(screen.container.textContent).toContain("Passed 2 · Skipped 7");
+  const hidden = { ...job("action-required"), placeholder: true as const };
+  state.checks = [hidden, job("failure")];
+  await renderRow();
+  expect(screen.container.textContent).toContain("1 of 1 failing");
+  state.checks = [hidden];
+  await renderRow();
+  expect(screen.container.textContent).not.toContain("Merge");
+  await clickButton(screen.container, "Open on GitHub");
+  expect(state.openExternal).toHaveBeenCalledWith("https://github.com/owner/repo/pull/1/checks");
+});
+
 it("merges with the last selected merge method", async () => {
   await using screen = await setup();
   const { container } = screen;
@@ -237,6 +286,8 @@ async function setup() {
   state.headSha = "shown-head";
   state.isDraft = false;
   state.status = "success";
+  state.checks = null;
+  state.openExternal.mockReset().mockResolvedValue(undefined);
   state.extraStatus = null;
   state.mergeMethods = ["merge"];
   state.projects = [];
