@@ -21,6 +21,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useState, type MouseEvent as ReactMouseEvent } from "react";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
+import { ensureLocalApi } from "~/localApi";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";
 import { cn } from "~/lib/utils";
@@ -549,6 +550,12 @@ export function ThreadDetailsPrRow({
     ) : null;
 
   const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  const checksUrl =
+    showChecks &&
+    detail.checks.every((check) => check.placeholder) &&
+    /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+\/pull\/\d+\/?$/u.test(detail.url)
+      ? detail.url.replace(/\/$/u, "") + "/checks"
+      : null;
   const openRow = (text: string, part: "row" | "primary" | "heading") => (
     <SharedTooltipTrigger
       {...rowTooltip}
@@ -589,7 +596,24 @@ export function ThreadDetailsPrRow({
         <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-end gap-x-2 pe-1">
           <div className="flex min-w-0 grow basis-36 flex-col">
             {openRow(detail.title, "heading")}
-            {showChecks && checksRollup !== null ? (
+            {checksUrl ? (
+              <ThreadDetailsControl
+                part="checks"
+                type="button"
+                title={gt`Some checks are unavailable`}
+                onClick={async (event) => {
+                  event.stopPropagation();
+                  try {
+                    await ensureLocalApi().shell.openExternal(checksUrl);
+                  } catch {
+                    toastManager.add({ type: "error", title: gt`Unable to open check details` });
+                  }
+                }}
+              >
+                <ArrowUpRightIcon aria-hidden className="size-3.5" />
+                {gt`Open on ${{ host: "GitHub" }}`}
+              </ThreadDetailsControl>
+            ) : showChecks && checksRollup !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}
                 checks={detail.checks}

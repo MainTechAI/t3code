@@ -892,6 +892,22 @@ describe("the compact row's single action slot", () => {
       ...overrides,
     }) as NonNullable<Parameters<typeof resolveThreadPanelPullRequestAction>[0]>;
 
+  it("accounts for skipped and neutral jobs without losing failures", () => {
+    const mixed = [
+      check("success"),
+      check("success"),
+      ...Array.from({ length: 7 }, () => check("skipped")),
+    ];
+    expect(describePullRequestChecks(mixed)).toBe("Passed 2 · Skipped 7");
+    expect(describePullRequestChecks([check("neutral"), check("skipped")])).toBe(
+      "Skipped 1 · Neutral 1",
+    );
+    expect(describePullRequestChecks([...mixed, check("failure")])).toBe(
+      "Failed 1 · Passed 2 · Skipped 7",
+    );
+    expect(describePullRequestChecks([check("success")])).toBe("All checks passed");
+  });
+
   it("separates cancellations and unreadable checks from failures", () => {
     expect(describePullRequestChecks([check("cancelled"), check("success")])).toBe("1 cancelled");
     expect(

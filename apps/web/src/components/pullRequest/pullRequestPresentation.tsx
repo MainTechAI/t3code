@@ -33,7 +33,7 @@ import { textDirection } from "~/textDirection";
 import { Badge } from "../ui/badge";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import type { PullRequestReviewOutcome } from "./pullRequestDetail.logic";
+import { finishedChecksBreakdown, type PullRequestReviewOutcome } from "./pullRequestDetail.logic";
 import { pullRequestLabelColor } from "./pullRequestList.logic";
 import {
   PULL_REQUEST_STATE_PRESENTATION,
@@ -695,6 +695,8 @@ export function summarizePullRequestChecks(
   resolve: MessageResolver = m,
 ): string {
   if (checks.length === 0) return resolve(msg("No checks reported"));
+  const breakdown = finishedChecksBreakdown(checks, resolve);
+  if (breakdown) return breakdown;
   const actionRequired = checks.filter((check) => check.status === "action-required");
   const workflowApprovalRequired = actionRequired.filter(isWorkflowApprovalCheck).length;
   const otherActionRequired = actionRequired.length - workflowApprovalRequired;
